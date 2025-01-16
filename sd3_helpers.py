@@ -47,22 +47,6 @@ def calculate_clip_score(sample, prompt, clip_model, preprocess):
     
     return clip_score
 
-def flip_latent_with_blend(latent: torch.Tensor, blend_zone: int = 4) -> torch.Tensor:
-    """Flip latent with smooth blending at the boundary"""
-    b, c, h, w = latent.shape
-    flipped = torch.flip(latent, dims=[-2])
-    
-    # Create a blending mask
-    mask = torch.ones_like(latent)
-    for i in range(blend_zone):
-        # Blend middle rows
-        mid = h // 2
-        alpha = i / blend_zone
-        mask[:, :, mid-i:mid+i, :] = alpha
-        
-    return latent * (1 - mask) + flipped * mask
-
-
 
 def save_parameters_to_file(out_dir, params_dict):
     """
@@ -112,10 +96,14 @@ def merge_images(image_a, image_b, method="average", method_param=0.5):
     tensor_a = pil_to_tensor(image_a)
     tensor_b = pil_to_tensor(image_b)
 
-    if method == "mean":
+    if method == "average":
         weighted_mean = method_param
         denoised = ((1 - weighted_mean) * tensor_a) + (weighted_mean * tensor_b)
         return to_pil_image(denoised)
+    
+    elif method == "opacity":
+        return Image.blend(image_a, image_b, alpha=0.5)
+
 
 
 
@@ -265,37 +253,44 @@ def merge_denoised_outputs(denoised_a, denoised_b, method="mean", method_param=0
     else:
         raise ValueError(f"Unknown combination method: {method}")
     
-def rotate_tiles(image, num_divisions=4):
-    # image=as_torch_image(image)
-    # Assuming image is a tensor of shape (num_channels, height, width)
-    num_channels, height, width = image.shape
-
-    tile_size=width//num_divisions
+def rotate_image_tiles(img, num_divisions=4, inverse=False):
+    """
+    Loads an image, splits it into tiles, rotates them in a checkered pattern, and saves the result.
     
-    # Calculate the number of tiles in each dimension
-    tiles_x = width // tile_size
-    tiles_y = height // tile_size
-
-    # Initialize an output tensor
-    output = torch.zeros_like(image)
-
-    for x in range(tiles_x):
-        for y in range(tiles_y):
-            # Extract the tile
-            tile = image[:, y*tile_size:(y+1)*tile_size, x*tile_size:(x+1)*tile_size]
-
-            # Check if the tile should be rotated 90 or -90 degrees (checker pattern)
+    Args:
+        img(PIL image): input image to be rotated
+        num_divisions (int): Number of divisions in both x and y directions
+        inverse (bool): If True, reverses the rotation direction pattern
+    """
+ 
+    
+    # Calculate tile dimensions
+    tile_size = 1024 // num_divisions
+    
+    # Create new image for output
+    output_img = Image.new(img.mode, img.size)
+    
+    # Process each tile
+    for x in range(num_divisions):
+        for y in range(num_divisions):
+            # Extract tile
+            left = x * tile_size
+            top = y * tile_size
+            right = left + tile_size
+            bottom = top + tile_size
+            
+            tile = img.crop((left, top, right, bottom))
+            
+            # Rotate based on position
             if (x + y) % 2 == 0:
-                # Rotate 90 degrees
-                tile = tile.rot90(1, [1, 2])
+                tile = tile.rotate(-90 if inverse else 90)
             else:
-                # Rotate -90 degrees
-                tile = tile.rot90(-1, [1, 2])
-
-            # Place the rotated tile back in the output tensor
-            output[:, y*tile_size:(y+1)*tile_size, x*tile_size:(x+1)*tile_size] = tile
-
-    return output
+                tile = tile.rotate(90 if inverse else -90)
+            
+            # Place rotated tile back
+            output_img.paste(tile, (left, top))
+    
+    return output_img
 
     
 def rotate_latent_tiles(latent, inverse=False, num_divisions=4):

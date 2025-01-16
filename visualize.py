@@ -45,31 +45,57 @@ def get_sigmas_quadratic(sampling, steps):
     sigs.append(0.0)  # Append final sigma
     return torch.FloatTensor(sigs)
 
+def get_sigmas_cosine(sampling, steps):
+    start = sampling.timestep(sampling.sigma_max)
+    end = sampling.timestep(sampling.sigma_min)
+    
+    # Create cosine-spaced timesteps in [0, 1]
+    t = torch.linspace(0, 1, steps)
+    timesteps = start + (1 - torch.cos(t * math.pi / 2)) * (end - start)
+    
+    # Build list of sigmas
+    sigs = []
+    for ts in timesteps:
+        sigs.append(sampling.sigma(ts))
+    sigs.append(0.0)  # Append final sigma
+    
+    return torch.FloatTensor(sigs)
+
+def get_sigmas_sigmoid(sampling, steps):
+    start = sampling.timestep(sampling.sigma_max)
+    end = sampling.timestep(sampling.sigma_min)
+    
+    # Create sigmoid-spaced timesteps in [0, 1]
+    t = torch.linspace(-6, 6, steps)  # Using range [-6, 6] for good sigmoid coverage
+    base_timesteps = 1 / (1 + torch.exp(-t))  # Sigmoid function
+    
+    # Normalize to [0, 1] range
+    base_timesteps = (base_timesteps - base_timesteps[0]) / (base_timesteps[-1] - base_timesteps[0])
+    timesteps = start + base_timesteps.to("cuda") * (end - start)
+    
+    # Build list of sigmas
+    sigs = []
+    for ts in timesteps:
+        sigs.append(sampling.sigma(ts))
+    sigs.append(0.0)  # Append final sigma
+    
+    return torch.FloatTensor(sigs)
+
 def get_sigmas_logarithmic(sampling, steps):
     start = sampling.timestep(sampling.sigma_max)
     end = sampling.timestep(sampling.sigma_min)
     
-    # Logarithmic spacing for slower start
-    timesteps = torch.logspace(0, 1, steps, base=10.0) - 1
-    timesteps = timesteps / timesteps.max()  # Normalize to [0, 1]
-    timesteps = start + timesteps * (end - start)  # Scale to [start, end]
+    # Create log-spaced timesteps in [0, 1]
+    t = torch.linspace(0, 1, steps)
+    base_timesteps = torch.log(1 + t * (math.e - 1)) / math.log(math.e)  # Log spacing
+    timesteps = start + base_timesteps.to("cuda") * (end - start)
     
-    sigs = [sampling.sigma(ts) for ts in timesteps]
+    # Build list of sigmas
+    sigs = []
+    for ts in timesteps:
+        sigs.append(sampling.sigma(ts))
     sigs.append(0.0)  # Append final sigma
-    return torch.FloatTensor(sigs)
-
-def get_sigmas_cosine(sampling, steps):
-    beta_start = sampling.sigma_max
-    beta_end = sampling.sigma_min
-    T = steps - 1  # Total number of steps minus one for correct scaling
-
-    # Cosine schedule formula
-    timesteps = torch.arange(steps, dtype=torch.float32)  # Steps: 0, 1, ..., T
-    beta_t = beta_end + 0.5 * (beta_start - beta_end) * (1 + torch.cos(math.pi * timesteps / T))
-
-    # Convert beta_t to sigmas (assuming beta maps directly to noise levels)
-    sigs = [sampling.sigma(t) for t in beta_t]
-    sigs.append(0.0)  # Append final sigma
+    
     return torch.FloatTensor(sigs)
 
 def get_sigmas_custom(sampling, steps, alpha=0.5):
@@ -96,15 +122,17 @@ linear_sigmas = get_sigmas(sampling, steps)
 quadratic_sigmas = get_sigmas_quadratic(sampling, steps)
 logarithmis_sigmas = get_sigmas_logarithmic(sampling, steps)
 cosine_sigmas = get_sigmas_cosine(sampling, steps)
-custom_sigmas = get_sigmas_custom(sampling, steps, alpha=0.1)
+sigmoid_sigmas = get_sigmas_sigmoid(sampling, steps)
+custom_sigmas = get_sigmas_custom(sampling, steps, alpha=0.5)
 
 plt.plot(linear_sigmas, label="Linear")
 plt.plot(quadratic_sigmas, label="Quadratic")
 plt.plot(cosine_sigmas, label="Cosine")
+plt.plot(sigmoid_sigmas, label="Sigmoid")
 plt.plot(logarithmis_sigmas, label="Logarithmic")
 plt.plot(custom_sigmas, label="Custom")
 plt.legend()
 plt.xlabel("Step")
 plt.ylabel("Sigma")
-plt.title("Noise Schedules")
-plt.savefig("SAMPLERS")
+plt.title("Noise Schedulers")
+plt.savefig("Schedulers.png")

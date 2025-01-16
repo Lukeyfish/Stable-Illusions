@@ -18,7 +18,7 @@ from typing import Tuple
 
 import matplotlib.pyplot as plt
 
-from sd3_helpers import flip_latent, merge_denoised_outputs, flip_latent_with_blend, rotate_latent_tiles
+from sd3_helpers import flip_latent, merge_denoised_outputs, rotate_latent_tiles
 
 
 #################################################################################################
@@ -88,7 +88,8 @@ def sample_dpmpp_2m(
     sigma_fn = lambda t: t.neg().exp()
     t_fn = lambda sigma: sigma.log().neg()
     
-    x = x_a.clone()
+    x = x_a
+    
     old_denoised = None
     latent_history = []
 
@@ -103,8 +104,9 @@ def sample_dpmpp_2m(
         #x_flipped = flip_latent(x, illusion_type) # Flip latent
         x_flipped = rotate_latent_tiles(x,inverse=False,num_divisions=4)
         features_b = model(x_flipped, sigmas[i] * s_in, **extra_args)
-
         latent_history.append(features_b.detach().clone())
+
+        #latent_history.append(features_b.detach().clone())
         features_b = rotate_latent_tiles(features_b,inverse=True,num_divisions=4)
         #features_b = flip_latent(features_b, -illusion_type)  # Flip latent back
 
@@ -116,7 +118,7 @@ def sample_dpmpp_2m(
             denoised_a=features_a, 
             denoised_b=features_b,
             method=method, 
-            method_param=method_param
+            method_param=method_param,
             )
         
         # Calculate timesteps

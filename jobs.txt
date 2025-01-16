@@ -5,6 +5,14 @@
 # Empty lines are ignored
 
 # Testing different methods
-[snake_2] --method dual_attention --seed_type rand --steps 40
-[snake_2] --method dual_attention --seed_type rand --steps 40
-[snake_2] --method dual_attention --seed_type rand --steps 40
+# (linear, quadratic, cosine, sigmoid, logarithmic, custom)
+
+
+[cfg] --scheduler sigmoid --steps 50 --cfg 1.0 --method_param 0.58
+[cfg] --scheduler sigmoid --steps 50 --cfg 2.0 --method_param 0.58
+[cfg] --scheduler sigmoid --steps 50 --cfg 3.0 --method_param 0.58
+[cfg] --scheduler sigmoid --steps 50 --cfg 4.0 --method_param 0.58
+[cfg] --scheduler sigmoid --steps 50 --cfg 5.0 --method_param 0.58
+[cfg] --scheduler sigmoid --steps 50 --cfg 6.0 --method_param 0.58
+[cfg] --scheduler sigmoid --steps 50 --cfg 7.0 --method_param 0.58
+
