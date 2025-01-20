@@ -18,7 +18,7 @@ from typing import Tuple
 
 import matplotlib.pyplot as plt
 
-from sd3_helpers import flip_latent, merge_denoised_outputs, rotate_latent_tiles
+from sd3_helpers import augment_latent, merge_denoised_outputs, apply_highpass, apply_lowpass
 
 
 #################################################################################################
@@ -64,6 +64,7 @@ def sample_dpmpp_2m(
     method,
     method_param,
     illusion_type,
+    illusion_param,
     extra_args=None,
     SD3Inferencer=None,
     SD3LatentFormat=None):
@@ -95,25 +96,38 @@ def sample_dpmpp_2m(
 
     for i in tqdm(range(len(sigmas) - 1)):
         
-        # Get features for both orientations
+        # Get features for orientation A
         extra_args["cond"] = conditioning_a
         features_a = model(x, sigmas[i] * s_in, **extra_args)
         latent_history.append(features_a.detach().clone())
-        
+        features_a = apply_highpass(features_a, sigma=2, kernel_size=12)        
+        # Get features for orientation B
         extra_args["cond"] = conditioning_b
-        #x_flipped = flip_latent(x, illusion_type) # Flip latent
-        x_flipped = rotate_latent_tiles(x,inverse=False,num_divisions=4)
-        features_b = model(x_flipped, sigmas[i] * s_in, **extra_args)
-        latent_history.append(features_b.detach().clone())
+        '''
+        x_flipped = augment_latent(
+            latent=x,
+            illusion=illusion_type,
+            illusion_param=illusion_param
+        ) 
+        '''
 
-        #latent_history.append(features_b.detach().clone())
-        features_b = rotate_latent_tiles(features_b,inverse=True,num_divisions=4)
-        #features_b = flip_latent(features_b, -illusion_type)  # Flip latent back
+
+        features_b = model(x, sigmas[i] * s_in, **extra_args)
+        latent_history.append(features_b.detach().clone())
+        features_b = apply_lowpass(features_b, sigma=2, kernel_size=12)
+
+        '''
+        features_b = augment_latent(
+            latent=features_b,
+            illusion=-illusion_type,
+            illusion_param=illusion_param
+        ) '''
 
 
         if method == "alternate":
-            method_param == i
-
+            method_param = i
+        
+        # Combine the output features
         denoised = merge_denoised_outputs(
             denoised_a=features_a, 
             denoised_b=features_b,

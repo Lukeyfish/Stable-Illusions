@@ -7,7 +7,9 @@ import datetime
 import re
 import math
 import torch.nn.functional as F
+import torchvision.transforms.functional as TF
 import numpy as np
+import torch.fft as fft
 
 def calculate_clip_score(sample, prompt, clip_model, preprocess):
     """
@@ -103,10 +105,6 @@ def merge_images(image_a, image_b, method="average", method_param=0.5):
     
     elif method == "opacity":
         return Image.blend(image_a, image_b, alpha=0.5)
-
-
-
-
 
 def merge_denoised_outputs(denoised_a, denoised_b, method="mean", method_param=0.5, method_param2 = 0.5):
     """
@@ -224,32 +222,20 @@ def merge_denoised_outputs(denoised_a, denoised_b, method="mean", method_param=0
         mixed_freqs = freq_weights * freqs1 + (1 - freq_weights) * freqs2
         return torch.fft.irfft2(mixed_freqs, s=(denoised_a.shape[-2], denoised_a.shape[-1]))
     
-    elif method == "adaptive":
-        # Compute channel-wise statistics
-        mean1 = denoised_a.mean(dim=(2, 3), keepdim=True)
-        mean2 = denoised_b.mean(dim=(2, 3), keepdim=True)
-        std1 = denoised_a.std(dim=(2, 3), keepdim=True)
-        std2 = denoised_b.std(dim=(2, 3), keepdim=True)
+    elif method == "frequency":
+        """
+        Merge high and low frequency components with proper balancing.
+        balance: Controls relative strength of high vs low frequencies (0.5 = equal)
+        """
+        # Normalize the amplitudes
+        high_freq = denoised_a / (denoised_a.std() + 1e-8)
+        low_freq = denoised_b / (denoised_b.std() + 1e-8)
         
-        # Create adaptive thresholds
-        threshold = (std1 + std2) / 2
+        # Merge with balancing
+        merged = (1 - method_param) * high_freq + method_param * low_freq
         
-        # Create masks based on deviation from mean
-        mask1 = (torch.abs(denoised_a - mean1) > threshold).float()
-        mask2 = (torch.abs(denoised_b - mean2) > threshold).float()
-        
-        # Smooth masks
-        kernel_size = 5
-        smoothing = torch.ones(1, 1, kernel_size, kernel_size, device=denoised_a.device) / (kernel_size ** 2)
-        mask1 = F.conv2d(mask1, smoothing.repeat(16, 1, 1, 1), padding=kernel_size//2, groups=16)
-        mask2 = F.conv2d(mask2, smoothing.repeat(16, 1, 1, 1), padding=kernel_size//2, groups=16)
-        
-        # Normalize masks
-        total_mask = mask1 + mask2
-        mask1 = mask1 / (total_mask + 1e-6)
-        mask2 = mask2 / (total_mask + 1e-6)
-        
-        return mask1 * denoised_a + mask2 * denoised_b
+        return merged
+
     else:
         raise ValueError(f"Unknown combination method: {method}")
     
@@ -318,18 +304,58 @@ def rotate_latent_tiles(latent, inverse=False, num_divisions=4):
         
         return output
 
-    
-def flip_latent(latent: torch.Tensor, degree: int = 0) -> torch.Tensor:
+
+import torch
+import torch.nn.functional as F
+
+def gaussian_blur_3d(x: torch.Tensor, kernel_size: int, sigma: float) -> torch.Tensor:
     """
-    Flips or rotates a latent tensor based on the specified degree.
+    Apply Gaussian blur to latent tensors of shape [B, C, H, W].
+    Blur is applied spatially (HxW) for each channel.
+    No resolution-based scaling.
+    """
+    # Ensure kernel size is odd
+    kernel_size = kernel_size + (1 - kernel_size % 2)
+    
+    # Create 1D Gaussian kernel
+    coords = torch.arange(kernel_size, device=x.device).float() - (kernel_size - 1) / 2
+    gaussian = torch.exp(-(coords ** 2) / (2 * sigma ** 2))
+    kernel_1d = gaussian / gaussian.sum()
+    
+    # Create 2D kernel
+    kernel_2d = torch.outer(kernel_1d, kernel_1d)
+    kernel_2d = kernel_2d.view(1, 1, kernel_size, kernel_size)
+    kernel_2d = kernel_2d.to(dtype=x.dtype, device=x.device)
+    
+    # Pad the input
+    pad_size = kernel_size // 2
+    padded = F.pad(x, (pad_size, pad_size, pad_size, pad_size), mode='reflect')
+    
+    # Apply to all channels at once
+    # This handles all 16 channels in parallel
+    return F.conv2d(padded, kernel_2d.repeat(x.shape[1], 1, 1, 1), groups=x.shape[1])
+
+def apply_lowpass(x: torch.Tensor, sigma: float = 4.0, kernel_size: int = 33) -> torch.Tensor:
+    """Apply low-pass filter to input tensor."""
+    return gaussian_blur_3d(x, kernel_size, sigma)
+
+def apply_highpass(x: torch.Tensor, sigma: float = 1.5, kernel_size: int = 33) -> torch.Tensor:
+    """Apply high-pass filter to input tensor."""
+    blurred = gaussian_blur_3d(x, kernel_size, sigma)
+    return x - blurred
+
+
+    
+def augment_latent(latent: torch.Tensor, illusion: int = 0, illusion_param: int = 4) -> torch.Tensor:
+    """
+    Flips or rotates a latent tensor based on the specified illusion type.
     
     Args:
         latent (torch.Tensor): Input tensor of shape [batch_size, channels, height, width]
-        degree (int): Degree of rotation/flip. 
-            - Any degree will be normalized to 0, 90, 180, or 270
-            - Negative degrees work as counter-clockwise rotations
-            - -1 is reserved for vertical flip
-            - 1 is reserved for reverting vertical flip
+        illusion (int): Augmentation type 
+            - 0, 90, 180, or 270 is rotation
+            - 1 is for vertical flip
+            - 2 is for auxetic rotating squares
     
     Returns:
         torch.Tensor: Flipped/rotated tensor with same shape as input
@@ -343,30 +369,31 @@ def flip_latent(latent: torch.Tensor, degree: int = 0) -> torch.Tensor:
     if len(latent.shape) != 4:
         raise ValueError(f"Expected 4D tensor [batch, channels, height, width], got shape {latent.shape}")
     
-    # Special cases for vertical flip
-    if degree == -1:
+    # Vertical flip
+    if illusion == -1:
         return torch.flip(latent, dims=[2])  # Flip height dimension
-    elif degree == 1:  # Revert vertical flip
+    elif illusion == 1:  # Revert vertical flip
         return torch.flip(latent, dims=[2])  # Flip height dimension
     
-    # Normalize the degree to be between 0 and 360
-    normalized_degree = degree % 360
-    if normalized_degree < 0:
-        normalized_degree += 360
+    # Auxetic Rotating Squares
+    elif illusion == 2:
+        return rotate_latent_tiles(latent=latent, inverse=False, num_divisions=illusion_param)
+    elif illusion == -2:
+        return rotate_latent_tiles(latent=latent, inverse=True, num_divisions=illusion_param)
         
-    # Now convert to one of the four standard rotations
-    if normalized_degree == 0:
+    # One of the four rotations
+    elif illusion == 0:
         return latent
-    elif normalized_degree == 180:
+    elif illusion == 180:
         return torch.flip(latent, dims=[3])  # Flip width dimension
-    elif normalized_degree == 90:
+    elif illusion == 90:
         return torch.rot90(latent, k=1, dims=(2, 3))  # Rotate spatial dimensions
-    elif normalized_degree == 270:
+    elif illusion == 270:
         return torch.rot90(latent, k=3, dims=(2, 3))  # Rotate spatial dimensions
     else:
-        # Round to nearest 90 degrees
-        rounded_degree = round(normalized_degree / 90) * 90
-        if rounded_degree == 360:
-            rounded_degree = 0
-        print(f"Warning: Degree {degree} rounded to {rounded_degree}")
-        return flip_latent(latent, rounded_degree)
+        # Round to nearest 90 illusions
+        rounded_illusion = round(illusion / 90) * 90
+        if rounded_illusion == 360:
+            rounded_illusion = 0
+        print(f"Warning: Illusion {illusion} rounded to {rounded_illusion}")
+        return augment_latent(latent, rounded_illusion)

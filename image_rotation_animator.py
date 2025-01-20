@@ -144,12 +144,11 @@ class ImageAnimator:
 
 
 def main():
-    folder = "experiments/20250115_235305_cfg/sd3.5_medium/An_oil_painting_of_a_cozy_couna_painting_of_a_tableaAn_oil_p_s50_cfg6.0_2025-01-16T00-05-01"
-    file = "An_oil_painting_of_a_cozy_couna_painting_of_a_tableaAn_oil_p_000001.png"
-    path = f"{folder}/{file}"
-    #path =  f"outputs/sd3.5_medium/{folder}/{file}"
+    folder = "a_painting_of_vasesa_painting_of_a_sloth_s50_cfg8_2025-01-17T13-02-34"
+    file = "a_painting_of_vasesa_painting_of_a_sloth_000001.png"
+    path =  f"outputs/sd3.5_medium/{folder}/{file}"
     processor = ImageAnimator(path, 4, 30, 1)
-    processor.save_animation(f"animations/house_table/house_table_sigmoid_6.0.gif", 50)
+    processor.save_animation(f"animations/sloth_vase.gif", 50)
 
 if __name__ == "__main__":
     main()

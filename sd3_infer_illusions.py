@@ -249,15 +249,13 @@ DENOISE = 0.8
 
 # Process for combining images 
 METHOD = 'mean'
-
-''' Special parameter needed depending on latent combination method
-mean:                       (Closer to PROMPT_A) 0.0 <<<<<<< 0.5 (default) >>>>>>> 1.0 (closer to PROMPT_B)
-attention:                (very sharp attention) 0.1 <<<<<<< 1.0 (default) >>>>>>> 10 (soft attention, uniform blending)
-frequency:  (takes all frequencies from image B) 0.0 <<<<<<< 0.5 (default) >>>>>>> 1.0 (takes all frequencies from image A)'''   
 METHOD_PARAM = 0.5
+''' Special parameter needed depending on latent combination method
+mean:                       (Closer to PROMPT_A) 0.0 <<<<<<< 0.5 (default) >>>>>>> 1.0 (closer to PROMPT_B)''' 
 
 # What type of illusion to generate
 ILLUSION_TYPE = 180
+ILLUSION_PARAM = 4
 
 # Output file path
 OUTDIR = "outputs"
@@ -484,6 +482,7 @@ class SD3Inferencer:
         method='mean',
         method_param=0.5,
         illusion_type=180,
+        illusion_param=4,
         skip_layer_config={},
     ) -> torch.Tensor:
         self.print("Sampling...")
@@ -541,6 +540,7 @@ class SD3Inferencer:
             method=method,
             method_param=method_param,
             illusion_type=illusion_type,
+            illusion_param=illusion_param,
             extra_args=extra_args,
             SD3Inferencer=self,
             SD3LatentFormat=SD3LatentFormat
@@ -625,6 +625,7 @@ class SD3Inferencer:
         method=METHOD,
         method_param=METHOD_PARAM,
         illusion_type=ILLUSION_TYPE,
+        illusion_param=ILLUSION_PARAM,
         skip_layer_config={},
     ):
         controlnet_cond = None
@@ -679,6 +680,7 @@ class SD3Inferencer:
             method,
             method_param,
             illusion_type,
+            illusion_param,
             skip_layer_config,
         )
         
@@ -769,7 +771,6 @@ def main(
     seed_type=SEEDTYPE,
     sampler=None,
     scheduler=None,
-    illusion_type=None,
     steps=None,
     cfg=None,
     shift=None,
@@ -785,6 +786,8 @@ def main(
     verbose=False,
     method=METHOD,
     method_param=METHOD_PARAM,
+    illusion_type=None,
+    illusion_param=None,
     model_folder=MODEL_FOLDER,
     text_encoder_device="cpu",
     **kwargs,
@@ -880,6 +883,7 @@ def main(
         method,
         method_param,
         illusion_type,
+        illusion_param,
         skip_layer_config,
     )
 
