@@ -18,6 +18,7 @@ DEFAULT_PARAMS=(
     "--seed_type fixed"
     "--skip_layer_cfg False"
     "--illusion_type 1"
+    "--illusion_param 4"
 )
 
 # Function to print usage

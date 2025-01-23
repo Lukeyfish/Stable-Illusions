@@ -16,7 +16,12 @@ from dit_embedder import ControlNetEmbedder
 from sd3_mmditx_illusions import MMDiTX
 from typing import Tuple
 
+'''
 import matplotlib.pyplot as plt
+import seaborn as sns
+import pandas as pd
+import scipy
+'''
 
 from sd3_helpers import augment_latent, merge_denoised_outputs, apply_highpass, apply_lowpass
 
@@ -96,44 +101,50 @@ def sample_dpmpp_2m(
 
     for i in tqdm(range(len(sigmas) - 1)):
         
-        # Get features for orientation A
+        # Process orientation A
         extra_args["cond"] = conditioning_a
         features_a = model(x, sigmas[i] * s_in, **extra_args)
         latent_history.append(features_a.detach().clone())
-        features_a = apply_highpass(features_a, sigma=2, kernel_size=12)        
-        # Get features for orientation B
+        
+        # Process orientation B
         extra_args["cond"] = conditioning_b
-        '''
-        x_flipped = augment_latent(
-            latent=x,
-            illusion=illusion_type,
-            illusion_param=illusion_param
-        ) 
-        '''
+
+        # Hybrid Image Illusions
+        if method == "frequency":
+
+            kernel_size = math.ceil(illusion_param * 5) # Five times the base sigma avoids edge fragments. See GuassionPlot for more info
+            features_a = apply_highpass(features_a, sigma=illusion_param, kernel_size=kernel_size)
+            features_b = model(x, sigmas[i] * s_in, **extra_args)
+            features_b = apply_lowpass(features_b, sigma=illusion_param, kernel_size=kernel_size)
 
 
-        features_b = model(x, sigmas[i] * s_in, **extra_args)
-        latent_history.append(features_b.detach().clone())
-        features_b = apply_lowpass(features_b, sigma=2, kernel_size=12)
+        # Augmented Image Illusions
+        else:
+            x_transformed = augment_latent(
+                latent=x,
+                illusion=illusion_type,
+                illusion_param=illusion_param
+            )
+            features_b = model(x_transformed, sigmas[i] * s_in, **extra_args)
+            features_b = augment_latent(
+                latent=features_b,
+                illusion=-illusion_type,
+                illusion_param=illusion_param
+            )
+        
+        #latent_history.append(features_b.detach().clone())
 
-        '''
-        features_b = augment_latent(
-            latent=features_b,
-            illusion=-illusion_type,
-            illusion_param=illusion_param
-        ) '''
-
-
+        # Handle alternating method parameter
         if method == "alternate":
             method_param = i
         
-        # Combine the output features
+        # Merge outputs
         denoised = merge_denoised_outputs(
             denoised_a=features_a, 
             denoised_b=features_b,
             method=method, 
             method_param=method_param,
-            )
+        )
         
         # Calculate timesteps
         t, t_next = t_fn(sigmas[i]), t_fn(sigmas[i + 1])
@@ -151,5 +162,3 @@ def sample_dpmpp_2m(
         old_denoised = denoised
     
     return x, latent_history
-
-

@@ -8,11 +8,10 @@
 # (linear, quadratic, cosine, sigmoid, logarithmic, custom)
 
 
-[cfg] --scheduler sigmoid --steps 50 --cfg 1.0 --method_param 0.58
-[cfg] --scheduler sigmoid --steps 50 --cfg 2.0 --method_param 0.58
-[cfg] --scheduler sigmoid --steps 50 --cfg 3.0 --method_param 0.58
-[cfg] --scheduler sigmoid --steps 50 --cfg 4.0 --method_param 0.58
-[cfg] --scheduler sigmoid --steps 50 --cfg 5.0 --method_param 0.58
-[cfg] --scheduler sigmoid --steps 50 --cfg 6.0 --method_param 0.58
-[cfg] --scheduler sigmoid --steps 50 --cfg 7.0 --method_param 0.58
+[freq] --method frequency --steps 30 --method_param 0.5 --illusion_param 1.0
+[freq] --method frequency --steps 30 --method_param 0.5 --illusion_param 2.0
+[freq] --method frequency --steps 30 --method_param 0.6 --illusion_param 1.0
+[freq] --method frequency --steps 30 --method_param 0.6 --illusion_param 2.0
+
+
 

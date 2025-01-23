@@ -305,9 +305,6 @@ def rotate_latent_tiles(latent, inverse=False, num_divisions=4):
         return output
 
 
-import torch
-import torch.nn.functional as F
-
 def gaussian_blur_3d(x: torch.Tensor, kernel_size: int, sigma: float) -> torch.Tensor:
     """
     Apply Gaussian blur to latent tensors of shape [B, C, H, W].

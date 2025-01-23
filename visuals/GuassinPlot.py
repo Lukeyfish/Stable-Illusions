@@ -2,7 +2,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 
-def create_gaussian_kernel(kernel_size=41, sigma=2):
+def create_gaussian_kernel(sigma=3, kernel_size=15):
     """Create a 2D Gaussian kernel."""
     center = (kernel_size - 1) / 2
     x, y = np.meshgrid(np.arange(kernel_size), np.arange(kernel_size))
@@ -39,7 +39,7 @@ def visualize_gaussian_filter():
     ax3.set_ylabel('Value')
     
     plt.tight_layout()
-    plt.savefig("visuals/GuassingPlot_41ker_2sigma")
+    plt.savefig("visuals/GuassingPlot_15ker_3sigma")
 
 # Create and show the visualization
 visualize_gaussian_filter()

@@ -253,6 +253,7 @@ METHOD_PARAM = 0.5
 ''' Special parameter needed depending on latent combination method
 mean:                       (Closer to PROMPT_A) 0.0 <<<<<<< 0.5 (default) >>>>>>> 1.0 (closer to PROMPT_B)''' 
 
+
 # What type of illusion to generate
 ILLUSION_TYPE = 180
 ILLUSION_PARAM = 4
