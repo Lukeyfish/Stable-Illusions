@@ -3,21 +3,21 @@
 
 # Define variables
 PROMPT_A="prompts/prompt_a.txt"
-INIT_IMAGE_A="input_images/JAMES_CROPPED.jpg"
+INIT_IMAGE_A="input_images/redpanda.jpg"
 PROMPT_B="prompts/prompt_b.txt"
-INIT_IMAGE_B="input_images/EMMY_CROPPED.jpg"
+INIT_IMAGE_B="input_images/new_james.jpg"
 MODEL="models/sd3.5_medium.safetensors"
-STEPS=30            # Number of steps to be used
+STEPS=50            # Number of steps to be used
 CFG=7.5             # Classifier free guidance scale
 VERBOSE="True"      # Verbose (for debugging)
-DENOISE=1.0         # Number of denoising steps (1.0 is all, 0.0 is none)
+DENOISE=0.2         # Number of denoising steps (1.0 is all, 0.0 is none)
 SCHEDULER="linear"  # Sigma scheduler, (linear, quadratic, cosine, sigmoid, logarithmic, custom)
 
-ILLUSION_TYPE="1"   # 90°, 180°, 270°, 1 for flip, 2 for auxetic squares
-ILLUSION_PARAM="3"  # Paramater for altering illusion (Auxetic Squares(default=4), Hybrid(default=2))
-METHOD="frequency"       # Method for latent combination (mean, alternate, spatial_attention, channel_attention, dual_attention, frequency)
+ILLUSION_TYPE="auxetic"   # 90°, 180°, 270°, flip, auxetic, hyrbid
+ILLUSION_PARAM="4"  # Paramater for altering illusion (Auxetic Squares(num square divisions=4), Hybrid(sigma value default=2))
+METHOD="mean"       # Method for latent combination (mean, alternate, spatial_attention, channel_attention, dual_attention, frequency)
 
-METHOD_PARAM="0.8"  # Specific param required depending on method, value excluded if not needed:
+METHOD_PARAM="0.6"  # Specific param required depending on method, value excluded if not needed:
 #     mean:       (Closer to PROMPT_A) 0.0 <<<<<<< 0.5 (default) >>>>>>> 1.0 (closer to PROMPT_B)
 
 # CLOSE=A, FAR=B
@@ -25,14 +25,16 @@ METHOD_PARAM="0.8"  # Specific param required depending on method, value exclude
 # B larger sigma => high freq easier to see
 
 SEEDTYPE="fixed"    # rand, roll, or fixed for replication
-SEED=23
+SEED=42
 SKIPLAYERCFG="True" # if True, potentially better struture and anatomy coherency from SD3.5-Medium
 
-    #--init_image_a "$INIT_IMAGE_A" \
-    #--init_image_b "$INIT_IMAGE_B" \
+#    
+
 
 # Run the Python script with the arguments
 python3 sd3_infer_illusions.py \
+    --init_image_a "$INIT_IMAGE_A" \
+    --init_image_b "$INIT_IMAGE_B" \
     --prompt_a "$PROMPT_A" \
     --prompt_b "$PROMPT_B" \
     --model "$MODEL" \

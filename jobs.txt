@@ -8,10 +8,13 @@
 # (linear, quadratic, cosine, sigmoid, logarithmic, custom)
 
 
-[freq] --method frequency --steps 30 --method_param 0.5 --illusion_param 1.0
-[freq] --method frequency --steps 30 --method_param 0.5 --illusion_param 2.0
-[freq] --method frequency --steps 30 --method_param 0.6 --illusion_param 1.0
-[freq] --method frequency --steps 30 --method_param 0.6 --illusion_param 2.0
+[freq_test] --method frequency --steps 30 --method_param 0.6 --illusion_param 1.0
+[freq_test] --method frequency --steps 30 --method_param 0.6 --illusion_param 5.0
+[freq_test] --method frequency --steps 30 --method_param 0.7 --illusion_param 2.0
+[freq_test] --method frequency --steps 30 --method_param 0.7 --illusion_param 6.0
+[freq_test] --method frequency --steps 30 --method_param 0.8 --illusion_param 3.0
+[freq_test] --method frequency --steps 30 --method_param 0.8 --illusion_param 7.0
+
 
 
 

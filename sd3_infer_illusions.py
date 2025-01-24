@@ -32,7 +32,7 @@ from tqdm import tqdm
 
 import torchvision.transforms as transforms
 
-from sd3_helpers import calculate_clip_score, save_parameters_to_file, generate_filename, generate_outdir_name, sanitize_filename, rotate_image_tiles, merge_images
+from sd3_helpers import calculate_clip_score, save_parameters_to_file, generate_filename, generate_outdir_name, merge_latents, augment_latent
 
 #################################################################################################
 ### Wrappers for model parts
@@ -468,8 +468,7 @@ class SD3Inferencer:
 
     def do_sampling(
         self,
-        latent_a,
-        latent_b,
+        latent,
         seed,
         conditioning_a,
         conditioning_b,
@@ -487,12 +486,11 @@ class SD3Inferencer:
         skip_layer_config={},
     ) -> torch.Tensor:
         self.print("Sampling...")
-        latent_a = latent_a.half().cuda()
-        latent_b = latent_b.half().cuda()
+        latent = latent.half().cuda()
 
         self.sd3.model = self.sd3.model.cuda()
-        noise_a = self.get_noise(seed, latent_a).cuda()
-        noise_b = self.get_noise(seed, latent_b).cuda()
+        noise = self.get_noise(seed, latent).cuda()
+  
 
         sigma_function_name = f"get_sigmas_{scheduler}"  # e.g., get_sigmas_dpmpp_2m
         try:
@@ -517,11 +515,8 @@ class SD3Inferencer:
             "controlnet_cond": controlnet_cond,
         }
         # Creates latent noise for init a and b
-        noise_scaled_a = self.sd3.model.model_sampling.noise_scaling(
-            sigmas[0], noise_a, latent_a, self.max_denoise(sigmas)
-        )
-        noise_scaled_b = self.sd3.model.model_sampling.noise_scaling(
-            sigmas[0], noise_b, latent_b, self.max_denoise(sigmas)
+        noise_scaled = self.sd3.model.model_sampling.noise_scaling(
+            sigmas[0], noise, latent, self.max_denoise(sigmas)
         )
 
         sample_fn = getattr(sd3_impls_illusions, f"sample_{sampler}")
@@ -533,8 +528,7 @@ class SD3Inferencer:
 
         latent, sample_history = sample_fn(
             denoiser(self.sd3.model, steps, skip_layer_config),
-            noise_scaled_a,
-            noise_scaled_b,
+            noise_scaled,
             conditioning_a,
             conditioning_b,
             sigmas,
@@ -631,6 +625,10 @@ class SD3Inferencer:
     ):
         controlnet_cond = None
 
+        # Map illusion types to integers for easier processing, defaulting to 0 for unknown types
+        illusion_mapping = {"flip": 1, "auxetic": 2}
+        illusion_type = illusion_mapping.get(illusion_type, 0)
+
         if init_image_a:
             latent_a = self._image_to_latent(init_image_a, width, height)
         else:
@@ -642,6 +640,9 @@ class SD3Inferencer:
         else:
             latent_b = self.get_empty_latent(1, width, height, seed + 1, "cpu")
             latent_b = latent_b.cuda()
+
+        latent_b = augment_latent(latent_b, illusion=-illusion_type, illusion_param=illusion_param)
+        latent = merge_latents(latent_a, latent_b, method=method, method_param=method_param)
 
         if controlnet_cond_image:
             using_2b, control_type = False, 0
@@ -666,8 +667,7 @@ class SD3Inferencer:
         conditioning_b = self.get_cond(prompts[1])
 
         sampled_latent, sample_history = self.do_sampling(
-            latent_a,
-            latent_b,
+            latent,
             seed_num,
             conditioning_a,
             conditioning_b,
@@ -687,24 +687,23 @@ class SD3Inferencer:
         
         # Calculates the clip_score (How close model is to prompt)
         for k, sample in enumerate(sample_history, start=1):
-            if (k % 10) == 0:
-                latent = SD3LatentFormat().process_out(sample)
-                image = self.vae_decode(latent)
-                '''
-                score = calculate_clip_score(image, prompts[0], self.clip_model, self.clip_preprocess)
-                print("CLIP_SCORE:", score, " PROMPT: ", prompts[0])
+            latent = SD3LatentFormat().process_out(sample)
+            image = self.vae_decode(latent)
+            '''
+            score = calculate_clip_score(image, prompts[0], self.clip_model, self.clip_preprocess)
+            print("CLIP_SCORE:", score, " PROMPT: ", prompts[0])
 
-                save_path = generate_filename(out_dir, prompts, step=k)
-                print(save_path)
-                image.save(save_path)
+            save_path = generate_filename(out_dir, prompts, step=k)
+            print(save_path)
+            image.save(save_path)
 
-                image = ImageOps.flip(image)
-                score = calculate_clip_score(image, prompts[1], self.clip_model, self.clip_preprocess)
-                print("CLIP_SCORE:", score, " PROMPT: ", prompts[1])'''
+            image = ImageOps.flip(image)
+            score = calculate_clip_score(image, prompts[1], self.clip_model, self.clip_preprocess)
+            print("CLIP_SCORE:", score, " PROMPT: ", prompts[1])'''
 
-                save_path = generate_filename(out_dir, prompts, step=k)
-                print(save_path)
-                image.save(save_path)
+            save_path = generate_filename(out_dir, prompts, step=k)
+            print(save_path)
+            image.save(save_path)
         
             
         image = self.vae_decode(sampled_latent)
@@ -860,6 +859,7 @@ def main(
                 else ""
             )
         ),
+        illusion_type,
         generate_outdir_name(prompts, steps, cfg),
     )
     

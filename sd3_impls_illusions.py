@@ -23,7 +23,7 @@ import pandas as pd
 import scipy
 '''
 
-from sd3_helpers import augment_latent, merge_denoised_outputs, apply_highpass, apply_lowpass
+from sd3_helpers import augment_latent, merge_latents, apply_highpass, apply_lowpass
 
 
 #################################################################################################
@@ -61,8 +61,7 @@ def sample_euler(model, x, sigmas, extra_args=None):
 @torch.autocast("cuda", dtype=torch.float16)
 def sample_dpmpp_2m(
     model,
-    x_a,
-    x_b,
+    x,
     conditioning_a,
     conditioning_b,
     sigmas,
@@ -89,13 +88,12 @@ def sample_dpmpp_2m(
         illusion_strength: How strongly to enforce orientation-dependent features
         extra_args: Additional arguments for the model
     """
+
     extra_args = {} if extra_args is None else extra_args
-    s_in = x_a.new_ones([x_a.shape[0]])
+    s_in = x.new_ones([x.shape[0]])
     sigma_fn = lambda t: t.neg().exp()
     t_fn = lambda sigma: sigma.log().neg()
-    
-    x = x_a
-    
+        
     old_denoised = None
     latent_history = []
 
@@ -104,7 +102,8 @@ def sample_dpmpp_2m(
         # Process orientation A
         extra_args["cond"] = conditioning_a
         features_a = model(x, sigmas[i] * s_in, **extra_args)
-        latent_history.append(features_a.detach().clone())
+        if (i % 10 == 0):
+            latent_history.append(features_a.detach().clone())
         
         # Process orientation B
         extra_args["cond"] = conditioning_b
@@ -139,7 +138,7 @@ def sample_dpmpp_2m(
             method_param = i
         
         # Merge outputs
-        denoised = merge_denoised_outputs(
+        denoised = merge_latents(
             denoised_a=features_a, 
             denoised_b=features_b,
             method=method, 

@@ -106,14 +106,14 @@ def merge_images(image_a, image_b, method="average", method_param=0.5):
     elif method == "opacity":
         return Image.blend(image_a, image_b, alpha=0.5)
 
-def merge_denoised_outputs(denoised_a, denoised_b, method="mean", method_param=0.5, method_param2 = 0.5):
+def merge_latents(denoised_a, denoised_b, method="mean", method_param=0.5):
     """
     Merge denoised outputs using various methods
     
     Args:
         denoised_a: First orientation output
         denoised_b: Second orientation output
-        method: Merging strategy to use
+        method: Merging strategy
         **kwargs: Additional arguments for specific methods
     """
     if method == "mean":
