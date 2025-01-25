@@ -626,7 +626,7 @@ class SD3Inferencer:
         controlnet_cond = None
 
         # Map illusion types to integers for easier processing, defaulting to 0 for unknown types
-        illusion_mapping = {"flip": 1, "auxetic": 2}
+        illusion_mapping = {"ninety": 90, "flip": 1, "auxetic": 2}
         illusion_type = illusion_mapping.get(illusion_type, 0)
 
         if init_image_a:

@@ -94,18 +94,6 @@ def generate_filename(out_dir, prompts, step):
     prompt_part = sanitize_filename(prompts[0])[:30] + sanitize_filename(prompts[1])[:30]
     return os.path.join(out_dir, f"{prompt_part}_{step:06d}.png")
 
-def merge_images(image_a, image_b, method="average", method_param=0.5):
-    tensor_a = pil_to_tensor(image_a)
-    tensor_b = pil_to_tensor(image_b)
-
-    if method == "average":
-        weighted_mean = method_param
-        denoised = ((1 - weighted_mean) * tensor_a) + (weighted_mean * tensor_b)
-        return to_pil_image(denoised)
-    
-    elif method == "opacity":
-        return Image.blend(image_a, image_b, alpha=0.5)
-
 def merge_latents(denoised_a, denoised_b, method="mean", method_param=0.5):
     """
     Merge denoised outputs using various methods
@@ -350,7 +338,7 @@ def augment_latent(latent: torch.Tensor, illusion: int = 0, illusion_param: int 
     Args:
         latent (torch.Tensor): Input tensor of shape [batch_size, channels, height, width]
         illusion (int): Augmentation type 
-            - 0, 90, 180, or 270 is rotation
+            - 0, 90, 180, -90, -180, or -270 is rotation
             - 1 is for vertical flip
             - 2 is for auxetic rotating squares
     
@@ -378,19 +366,27 @@ def augment_latent(latent: torch.Tensor, illusion: int = 0, illusion_param: int 
     elif illusion == -2:
         return rotate_latent_tiles(latent=latent, inverse=True, num_divisions=illusion_param)
         
-    # One of the four rotations
+    # Rotations
     elif illusion == 0:
         return latent
-    elif illusion == 180:
-        return torch.flip(latent, dims=[3])  # Flip width dimension
     elif illusion == 90:
         return torch.rot90(latent, k=1, dims=(2, 3))  # Rotate spatial dimensions
+    elif illusion == 180:
+        return torch.rot90(latent, k=2, dims=(2, 3))  # Rotate spatial dimensions
     elif illusion == 270:
         return torch.rot90(latent, k=3, dims=(2, 3))  # Rotate spatial dimensions
+    elif illusion == -90:
+        return torch.rot90(latent, k=3, dims=(2, 3))  # Rotate counter-clockwise
+    elif illusion == -180:
+        return torch.rot90(latent, k=2, dims=(2, 3))  # Equivalent to 180
+    elif illusion == -270:
+        return torch.rot90(latent, k=1, dims=(2, 3))  # Rotate counter-clockwise
+    
+    # Handle arbitrary rotation values
     else:
         # Round to nearest 90 illusions
         rounded_illusion = round(illusion / 90) * 90
-        if rounded_illusion == 360:
+        if rounded_illusion == 360 or rounded_illusion == -360:
             rounded_illusion = 0
         print(f"Warning: Illusion {illusion} rounded to {rounded_illusion}")
         return augment_latent(latent, rounded_illusion)
