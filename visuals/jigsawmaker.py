@@ -9,7 +9,7 @@ WINDOW_SIZE = IMAGE_SIZE
 FPS = 60
 
 # Connector settings
-CONNECTOR_WIDTH = 20  # Size of the connector protrusion
+CONNECTOR_WIDTH = 40  # Size of the connector protrusion
 CONNECTOR_HEIGHT = 10
 
 # Initialize Pygame
@@ -19,16 +19,16 @@ pygame.display.set_caption("Jigsaw Puzzle")
 clock = pygame.time.Clock()
 
 def top(x, y, t=0):
-    return (x + (TILE_SIZE // 2) - CONNECTOR_WIDTH // 2), (y - CONNECTOR_HEIGHT)
+    return (x + (TILE_SIZE // 2) - CONNECTOR_WIDTH // 2), y - CONNECTOR_HEIGHT + t
 
 def right(x, y, t=0):
-    return x + TILE_SIZE, (y + (TILE_SIZE // 2) - CONNECTOR_WIDTH // 2)
+    return x + TILE_SIZE - t, (y + (TILE_SIZE // 2) - CONNECTOR_WIDTH // 2)
 
 def bottom(x, y, t=0):
-    return (x + (TILE_SIZE // 2)) - CONNECTOR_WIDTH // 2, y + TILE_SIZE, 
+    return (x + (TILE_SIZE // 2)) - CONNECTOR_WIDTH // 2, y + TILE_SIZE - t, 
 
 def left(x, y, t=0):
-    return x - CONNECTOR_HEIGHT, (y + (TILE_SIZE // 2)) - CONNECTOR_WIDTH // 2, 
+    return x - CONNECTOR_HEIGHT + t, (y + (TILE_SIZE // 2)) - CONNECTOR_WIDTH // 2, 
 
 side_mapping = {0: top, 1: right, 2: bottom, 3:left}
 
@@ -98,13 +98,13 @@ class TileConnector:
     def generate_female_connector(self):
         if self.side == 0 or self.side == 2:  # Top or bottom
             # Create a black surface the same size as the connector rectangle
-            black_square = pygame.Surface((CONNECTOR_WIDTH, CONNECTOR_WIDTH))
-            black_square.fill((255, 0, 0))  # Fill the surface with black color
+            black_square = pygame.Surface((CONNECTOR_WIDTH, CONNECTOR_HEIGHT))
+            black_square.fill((0, 0, 0))  # Fill the surface with black color
             self.connector_rect = black_square
 
         elif self.side == 1 or self.side == 3:  # Left or Right
-            black_square = pygame.Surface((CONNECTOR_WIDTH, CONNECTOR_WIDTH))
-            black_square.fill((255, 0, 255))  # Fill the surface with black color
+            black_square = pygame.Surface((CONNECTOR_HEIGHT, CONNECTOR_WIDTH))
+            black_square.fill((0, 0, 0))  # Fill the surface with black color
             self.connector_rect = black_square
 
        
@@ -180,7 +180,7 @@ def shuffle_tiles(tiles):
 
 def get_tile_under_mouse(tiles, mouse_pos):
     for index, tile in enumerate(tiles):
-        x, y = tile['current_pos'][1] * (TILE_SIZE + 2*CONNECTOR_WIDTH), tile['current_pos'][0] * (TILE_SIZE + 2*CONNECTOR_WIDTH)
+        x, y = tile['current_pos'][1] * (TILE_SIZE + 2*CONNECTOR_HEIGHT), tile['current_pos'][0] * (TILE_SIZE + 2*CONNECTOR_HEIGHT)
         rect = pygame.Rect(x, y, TILE_SIZE, TILE_SIZE)
         if rect.collidepoint(mouse_pos):
             return index
@@ -188,8 +188,8 @@ def get_tile_under_mouse(tiles, mouse_pos):
 
 def draw_tiles(screen, tiles, dragging_tile=None):
     for index, tile in enumerate(tiles):
-        x_pos = (tile['current_pos'][1] * (TILE_SIZE + 2*CONNECTOR_WIDTH)) + CONNECTOR_WIDTH
-        y_pos = (tile['current_pos'][0] * (TILE_SIZE + 2*CONNECTOR_WIDTH)) + CONNECTOR_WIDTH
+        x_pos = (tile['current_pos'][1] * (TILE_SIZE + 2*CONNECTOR_HEIGHT)) + CONNECTOR_HEIGHT
+        y_pos = (tile['current_pos'][0] * (TILE_SIZE + 2*CONNECTOR_HEIGHT)) + CONNECTOR_HEIGHT
         x, y = x_pos, y_pos
 
         screen.blit(tile['image'], (x, y))
@@ -197,8 +197,11 @@ def draw_tiles(screen, tiles, dragging_tile=None):
         # Draw connectors
         for connector in tile['connectors']:
             if connector.connector_rect != None:
+                offset = 0
+                if connector.type == ConnectorType.FEMALE:
+                    offset = CONNECTOR_HEIGHT
                 test = side_mapping.get(connector.side)
-                screen.blit(connector.connector_rect, test(x,y))
+                screen.blit(connector.connector_rect, test(x,y,offset))
 
             
         # Highlight the dragging tile
@@ -217,12 +220,12 @@ def main():
     
     # Create and shuffle tiles
     tiles = create_tiles(image)
-    #shuffle_tiles(tiles)
+    shuffle_tiles(tiles)
 
     # Adjust window size to accommodate connectors
     screen = pygame.display.set_mode(
-        (((TILE_SIZE + 2*CONNECTOR_WIDTH) * GRID_SIZE), 
-         ((TILE_SIZE + 2*CONNECTOR_WIDTH) * GRID_SIZE))
+        (((TILE_SIZE + 2*CONNECTOR_HEIGHT) * GRID_SIZE), 
+         ((TILE_SIZE + 2*CONNECTOR_HEIGHT) * GRID_SIZE))
     )
     
     dragging_tile = None
@@ -262,7 +265,7 @@ def main():
                         print("Congratulations! Puzzle solved!")
         
         # Draw everything
-        screen.fill((0, 0, 0))
+        screen.fill((32, 32, 32))
         draw_tiles(screen, tiles, dragging_tile)
         pygame.display.flip()
         clock.tick(FPS)
