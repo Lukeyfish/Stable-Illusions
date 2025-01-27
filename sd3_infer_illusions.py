@@ -6,20 +6,16 @@
 # Also can have
 # - `sd3_vae.safetensors` (holds the VAE separately if needed)
 
-import datetime
 import math
 import os
-import pickle
-import re
-import clip
-import sys
+
 
 import fire
 import numpy as np
 import sd3_impls_illusions
 import torch
 from sd3_tokenizer import SD3Tokenizer, SDClipModel, SDXLClipG, T5XXLModel
-from PIL import Image, ImageOps
+from PIL import Image
 from safetensors import safe_open
 from sd3_proc_illusions import (
     SDVAE,
@@ -29,8 +25,6 @@ from sd3_proc_illusions import (
     SkipLayerCFGDenoiser,
 )
 from tqdm import tqdm
-
-import torchvision.transforms as transforms
 
 from sd3_helpers import calculate_clip_score, save_parameters_to_file, generate_filename, generate_outdir_name, merge_latents, augment_latent
 
@@ -132,7 +126,7 @@ T5_CONFIG = {
 class T5XXL:
     def __init__(self, model_folder: str, device: str = "cpu", dtype=torch.float32):
         with safe_open(
-            f"{model_folder}/t5xxl.safetensors", framework="pt", device="cpu"
+            f"{model_folder}/t5xxl_fp8.safetensors", framework="pt", device="cpu"
         ) as f:
             self.model = T5XXLModel(T5_CONFIG, device=device, dtype=dtype)
             load_into(f, self.model.transformer, "", device, dtype)
@@ -245,7 +239,7 @@ INIT_IMAGE_B = None
 # ControlNet
 CONTROLNET_COND_IMAGE = None
 # If init_image is given, this is the percentage of denoising steps to run (1.0 = full denoise, 0.0 = no denoise at all)
-DENOISE = 0.8
+DENOISE = 1.0
 
 # Process for combining images 
 METHOD = 'mean'
@@ -447,10 +441,13 @@ class SD3Inferencer:
         ).to(latent.dtype)
 
     def get_cond(self, prompt):
-        tokens = self.tokenizer.tokenize_with_weights(prompt)
-        l_out, l_pooled = self.clip_l.model.encode_token_weights(tokens["l"])
-        g_out, g_pooled = self.clip_g.model.encode_token_weights(tokens["g"])
-        t5_out, t5_pooled = self.t5xxl.model.encode_token_weights(tokens["t5xxl"])
+        with torch.no_grad():
+            tokens = self.tokenizer.tokenize_with_weights(prompt)
+            # Encoding operations that don't need gradient tracking
+            l_out, l_pooled = self.clip_l.model.encode_token_weights(tokens["l"])
+            g_out, g_pooled = self.clip_g.model.encode_token_weights(tokens["g"])
+            t5_out, t5_pooled = self.t5xxl.model.encode_token_weights(tokens["t5xxl"])
+
         lg_out = torch.cat([l_out, g_out], dim=-1)
         lg_out = torch.nn.functional.pad(lg_out, (0, 4096 - lg_out.shape[-1]))
         return torch.cat([lg_out, t5_out], dim=-2), torch.cat(
@@ -485,65 +482,69 @@ class SD3Inferencer:
         illusion_param=4,
         skip_layer_config={},
     ) -> torch.Tensor:
-        self.print("Sampling...")
-        latent = latent.half().cuda()
+        with torch.no_grad():
+            self.print("Sampling...")
+            latent = latent.half().cuda()
 
-        self.sd3.model = self.sd3.model.cuda()
-        noise = self.get_noise(seed, latent).cuda()
-  
+            self.sd3.model = self.sd3.model.cuda()
+            noise = self.get_noise(seed, latent).cuda()
+    
 
-        sigma_function_name = f"get_sigmas_{scheduler}"  # e.g., get_sigmas_dpmpp_2m
-        try:
-            # Attempt to get the method dynamically and call it
-            get_sigmas_fn = getattr(self, sigma_function_name)
-            sigmas = get_sigmas_fn(self.sd3.model.model_sampling, steps).cuda()
-        except AttributeError:
-            # Handle the case where the specified method does not exist
-            raise ValueError(f"Unknown sigma scheduler: {scheduler}")
+            sigma_function_name = f"get_sigmas_{scheduler}"  
+            try:
+                # Attempt to get the method dynamically and call it
+                get_sigmas_fn = getattr(self, sigma_function_name)
+                sigmas = get_sigmas_fn(self.sd3.model.model_sampling, steps).cuda()
+            except AttributeError:
+                # Handle the case where the specified method does not exist
+                raise ValueError(f"Unknown sigma scheduler: {scheduler}")
 
-        sigmas = sigmas[int(steps * (1 - denoise)) :]
+            sigmas = sigmas[int(steps * (1 - denoise)) :]
 
-        print(sigma_function_name, sigmas)
+            print(sigma_function_name, sigmas)
 
-        conditioning_a = self.fix_cond(conditioning_a)
-        conditioning_b = self.fix_cond(conditioning_b)
+            conditioning_a = self.fix_cond(conditioning_a)
+            conditioning_b = self.fix_cond(conditioning_b)
 
-        neg_cond = self.fix_cond(neg_cond)
-        extra_args = {
-            "uncond": neg_cond,
-            "cond_scale": cfg_scale,
-            "controlnet_cond": controlnet_cond,
-        }
-        # Creates latent noise for init a and b
-        noise_scaled = self.sd3.model.model_sampling.noise_scaling(
-            sigmas[0], noise, latent, self.max_denoise(sigmas)
-        )
+            neg_cond = self.fix_cond(neg_cond)
+            extra_args = {
+                "uncond": neg_cond,
+                "cond_scale": cfg_scale,
+                "controlnet_cond": controlnet_cond,
+            }
+            # Creates latent noise for init a and b
+            noise_scaled = self.sd3.model.model_sampling.noise_scaling(
+                sigmas[0], noise, latent, self.max_denoise(sigmas)
+            )
 
-        sample_fn = getattr(sd3_impls_illusions, f"sample_{sampler}")
-        denoiser = (
-            SkipLayerCFGDenoiser
-            if skip_layer_config.get("scale", 0) > 0
-            else CFGDenoiser
-        )
+            sample_fn = getattr(sd3_impls_illusions, f"sample_{sampler}")
+            denoiser = (
+                SkipLayerCFGDenoiser
+                if skip_layer_config.get("scale", 0) > 0
+                else CFGDenoiser
+            )
 
-        latent, sample_history = sample_fn(
-            denoiser(self.sd3.model, steps, skip_layer_config),
-            noise_scaled,
-            conditioning_a,
-            conditioning_b,
-            sigmas,
-            method=method,
-            method_param=method_param,
-            illusion_type=illusion_type,
-            illusion_param=illusion_param,
-            extra_args=extra_args,
-            SD3Inferencer=self,
-            SD3LatentFormat=SD3LatentFormat
-        )
+            latent, sample_history = sample_fn(
+                denoiser(self.sd3.model, steps, skip_layer_config),
+                noise_scaled,
+                conditioning_a,
+                conditioning_b,
+                sigmas,
+                method=method,
+                method_param=method_param,
+                illusion_type=illusion_type,
+                illusion_param=illusion_param,
+                extra_args=extra_args,
+                SD3Inferencer=self,
+                SD3LatentFormat=SD3LatentFormat
+            )
 
-        latent = SD3LatentFormat().process_out(latent)
-        self.sd3.model = self.sd3.model.cpu()
-        self.print("Sampling done")
+            latent = SD3LatentFormat().process_out(latent)
+            self.sd3.model = self.sd3.model.cpu()
+            self.print("Sampling done")
+            # Free up memory after sampling
+            del noise_scaled
+            torch.cuda.empty_cache()
         return latent, sample_history
 
     def vae_encode(
@@ -626,8 +627,8 @@ class SD3Inferencer:
         controlnet_cond = None
 
         # Map illusion types to integers for easier processing, defaulting to 0 for unknown types
-        illusion_mapping = {"ninety": 90, "flip": 1, "auxetic": 2}
-        illusion_type = illusion_mapping.get(illusion_type, 0)
+        illusion_mapping = {"flip": 1, "auxetic": 2}
+        illusion_type = illusion_mapping.get(illusion_type, illusion_type)
 
         if init_image_a:
             latent_a = self._image_to_latent(init_image_a, width, height)
@@ -665,6 +666,10 @@ class SD3Inferencer:
 
         conditioning_a = self.get_cond(prompts[0])
         conditioning_b = self.get_cond(prompts[1])
+
+        del self.clip_g
+        del self.clip_l
+        del self.t5xxl
 
         sampled_latent, sample_history = self.do_sampling(
             latent,
@@ -859,7 +864,7 @@ def main(
                 else ""
             )
         ),
-        illusion_type,
+        str(illusion_type) if illusion_type is not None else '',
         generate_outdir_name(prompts, steps, cfg),
     )
     

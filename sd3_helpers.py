@@ -367,20 +367,12 @@ def augment_latent(latent: torch.Tensor, illusion: int = 0, illusion_param: int 
         return rotate_latent_tiles(latent=latent, inverse=True, num_divisions=illusion_param)
         
     # Rotations
-    elif illusion == 0:
-        return latent
-    elif illusion == 90:
-        return torch.rot90(latent, k=1, dims=(2, 3))  # Rotate spatial dimensions
-    elif illusion == 180:
-        return torch.rot90(latent, k=2, dims=(2, 3))  # Rotate spatial dimensions
-    elif illusion == 270:
-        return torch.rot90(latent, k=3, dims=(2, 3))  # Rotate spatial dimensions
-    elif illusion == -90:
-        return torch.rot90(latent, k=3, dims=(2, 3))  # Rotate counter-clockwise
-    elif illusion == -180:
-        return torch.rot90(latent, k=2, dims=(2, 3))  # Equivalent to 180
-    elif illusion == -270:
+    if illusion in {0, 180, -180}:
+        return torch.rot90(latent, k=abs(illusion) // 90, dims=(2, 3))  # Rotate 0, 180
+    elif illusion in {90, -270}:
         return torch.rot90(latent, k=1, dims=(2, 3))  # Rotate counter-clockwise
+    elif illusion in {270, -90}:
+        return torch.rot90(latent, k=3, dims=(2, 3))  # Rotate clockwise
     
     # Handle arbitrary rotation values
     else:

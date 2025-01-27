@@ -6,7 +6,7 @@ input_images/
 prompts/
 experiments/
 animations/
-visuals/
+sigmafinder/
 *.pdf
 *.html
 
