@@ -1,0 +1,346 @@
+{
+    "original": [
+        {
+            "index": 0,
+            "original_pos": [
+                0,
+                0
+            ],
+            "current_pos": [
+                0,
+                0
+            ],
+            "connectors": [
+                0,
+                -1,
+                1,
+                0
+            ]
+        },
+        {
+            "index": 1,
+            "original_pos": [
+                0,
+                1
+            ],
+            "current_pos": [
+                0,
+                1
+            ],
+            "connectors": [
+                0,
+                -1,
+                -1,
+                1
+            ]
+        },
+        {
+            "index": 2,
+            "original_pos": [
+                0,
+                2
+            ],
+            "current_pos": [
+                0,
+                2
+            ],
+            "connectors": [
+                0,
+                1,
+                -1,
+                1
+            ]
+        },
+        {
+            "index": 3,
+            "original_pos": [
+                0,
+                3
+            ],
+            "current_pos": [
+                0,
+                3
+            ],
+            "connectors": [
+                0,
+                0,
+                1,
+                -1
+            ]
+        },
+        {
+            "index": 4,
+            "original_pos": [
+                1,
+                0
+            ],
+            "current_pos": [
+                1,
+                0
+            ],
+            "connectors": [
+                -1,
+                1,
+                1,
+                0
+            ]
+        },
+        {
+            "index": 5,
+            "original_pos": [
+                1,
+                1
+            ],
+            "current_pos": [
+                1,
+                1
+            ],
+            "connectors": [
+                1,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        {
+            "index": 6,
+            "original_pos": [
+                1,
+                2
+            ],
+            "current_pos": [
+                1,
+                2
+            ],
+            "connectors": [
+                1,
+                -1,
+                1,
+                1
+            ]
+        },
+        {
+            "index": 7,
+            "original_pos": [
+                1,
+                3
+            ],
+            "current_pos": [
+                1,
+                3
+            ],
+            "connectors": [
+                -1,
+                0,
+                -1,
+                1
+            ]
+        },
+        {
+            "index": 8,
+            "original_pos": [
+                2,
+                0
+            ],
+            "current_pos": [
+                2,
+                0
+            ],
+            "connectors": [
+                -1,
+                1,
+                1,
+                0
+            ]
+        },
+        {
+            "index": 9,
+            "original_pos": [
+                2,
+                1
+            ],
+            "current_pos": [
+                2,
+                1
+            ],
+            "connectors": [
+                1,
+                -1,
+                1,
+                -1
+            ]
+        },
+        {
+            "index": 10,
+            "original_pos": [
+                2,
+                2
+            ],
+            "current_pos": [
+                2,
+                2
+            ],
+            "connectors": [
+                -1,
+                -1,
+                -1,
+                1
+            ]
+        },
+        {
+            "index": 11,
+            "original_pos": [
+                2,
+                3
+            ],
+            "current_pos": [
+                2,
+                3
+            ],
+            "connectors": [
+                1,
+                0,
+                1,
+                1
+            ]
+        },
+        {
+            "index": 12,
+            "original_pos": [
+                3,
+                0
+            ],
+            "current_pos": [
+                3,
+                0
+            ],
+            "connectors": [
+                -1,
+                -1,
+                0,
+                0
+            ]
+        },
+        {
+            "index": 13,
+            "original_pos": [
+                3,
+                1
+            ],
+            "current_pos": [
+                3,
+                1
+            ],
+            "connectors": [
+                -1,
+                1,
+                0,
+                1
+            ]
+        },
+        {
+            "index": 14,
+            "original_pos": [
+                3,
+                2
+            ],
+            "current_pos": [
+                3,
+                2
+            ],
+            "connectors": [
+                1,
+                1,
+                0,
+                -1
+            ]
+        },
+        {
+            "index": 15,
+            "original_pos": [
+                3,
+                3
+            ],
+            "current_pos": [
+                3,
+                3
+            ],
+            "connectors": [
+                -1,
+                0,
+                0,
+                -1
+            ]
+        }
+    ],
+    "second_permutation": [
+        {
+            "index": 0,
+            "original_pos": [
+                1,
+                0
+            ],
+            "current_pos": [
+                1,
+                0
+            ],
+            "connectors": [
+                0,
+                -1,
+                1,
+                0
+            ]
+        },
+        {
+            "index": 1,
+            "original_pos": [
+                0,
+                1
+            ],
+            "current_pos": [
+                0,
+                1
+            ],
+            "connectors": [
+                0,
+                -1,
+                -1,
+                1
+            ]
+        },
+        {
+            "index": 2,
+            "original_pos": [
+                2,
+                1
+            ],
+            "current_pos": [
+                2,
+                1
+            ],
+            "connectors": [
+                0,
+                1,
+                -1,
+                1
+            ]
+        },
+        {
+            "index": 3,
+            "original_pos": [
+                1,
+                2
+            ],
+            "current_pos": [
+                1,
+                2
+            ],
+            "connectors": [
+                0,
+                0,
+                1,
+                -1
+            ]
+        }
+    ]
+}

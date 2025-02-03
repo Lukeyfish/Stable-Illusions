@@ -93,7 +93,7 @@ def main():
     image_path = get_image_file(most_recent_folder)
 
     processor = ImageAnimator(image_path, 4, 30, 1)
-    processor.save_animation("animations/jimmy_panda.gif", 50)
+    processor.save_animation("animations/HR_4.gif", 50)
 
 if __name__ == "__main__":
     main()

@@ -339,8 +339,7 @@ def augment_latent(latent: torch.Tensor, illusion: int = 0, illusion_param: int 
         latent (torch.Tensor): Input tensor of shape [batch_size, channels, height, width]
         illusion (int): Augmentation type 
             - 0, 90, 180, -90, -180, or -270 is rotation
-            - 1 is for vertical flip
-            - 2 is for auxetic rotating squares
+            - 1 is for auxetic rotating squares
     
     Returns:
         torch.Tensor: Flipped/rotated tensor with same shape as input
@@ -354,16 +353,10 @@ def augment_latent(latent: torch.Tensor, illusion: int = 0, illusion_param: int 
     if len(latent.shape) != 4:
         raise ValueError(f"Expected 4D tensor [batch, channels, height, width], got shape {latent.shape}")
     
-    # Vertical flip
-    if illusion == -1:
-        return torch.flip(latent, dims=[2])  # Flip height dimension
-    elif illusion == 1:  # Revert vertical flip
-        return torch.flip(latent, dims=[2])  # Flip height dimension
-    
     # Auxetic Rotating Squares
-    elif illusion == 2:
+    elif illusion == 1:
         return rotate_latent_tiles(latent=latent, inverse=False, num_divisions=illusion_param)
-    elif illusion == -2:
+    elif illusion == -1:
         return rotate_latent_tiles(latent=latent, inverse=True, num_divisions=illusion_param)
         
     # Rotations

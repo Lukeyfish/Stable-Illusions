@@ -1,21 +1,14 @@
 ### Impls of the SD3 core diffusion model and VAE
 
 import math
-import re
 
-import einops
-from safetensors import safe_open
 import torch
-import torch.nn.functional as F
 from PIL import Image
 from tqdm import tqdm
 import numpy as np
 import torch.nn as nn
 
-from dit_embedder import ControlNetEmbedder
-from sd3_mmditx_illusions import MMDiTX
-from typing import Tuple
-
+import clip
 '''
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -47,6 +40,7 @@ def to_d(x, sigma, denoised):
 def sample_euler(
     model,
     x,
+    prompts,
     conditioning_a,
     conditioning_b,
     sigmas,
@@ -55,6 +49,8 @@ def sample_euler(
     illusion_type,
     illusion_param,
     extra_args=None,
+    clip_model=None,
+    clip_preprocess=None,
     SD3Inferencer=None,
     SD3LatentFormat=None):
     """Implements Algorithm 2 (Euler steps) from Karras et al. (2022)."""
@@ -62,7 +58,6 @@ def sample_euler(
     s_in = x.new_ones([x.shape[0]])
 
     latent_history = []
-
 
     for i in tqdm(range(len(sigmas) - 1)):
         sigma_hat = sigmas[i]
@@ -75,10 +70,9 @@ def sample_euler(
         
         # Process orientation B
         extra_args["cond"] = conditioning_b
-
         # Hybrid Image Illusions
-        if method == "frequency":
-
+        if illusion_type == "hybrid":
+            
             kernel_size = math.ceil(illusion_param * 5) # Five times the base sigma avoids edge fragments. See GuassionPlot for more info
             features_a = apply_highpass(features_a, sigma=illusion_param, kernel_size=kernel_size)
             features_b = model(x, sigma_hat * s_in, **extra_args)
@@ -117,6 +111,7 @@ def sample_euler(
         dt = sigmas[i + 1] - sigma_hat
         # Euler method
         x = x + d * dt
+
     return x, latent_history
 
 @torch.no_grad()
@@ -135,20 +130,16 @@ def sample_dpmpp_2m(
     SD3Inferencer=None,
     SD3LatentFormat=None):
     """
-    DPM-Solver++(2M) that creates true orientation-dependent illusions.
-    The key is to make the same latent space naturally decode to different 
-    interpretations based on orientation, rather than averaging two separate images.
-    
-    Args:
         model: The diffusion model
-        noise: Initial noise latent
+        x: Initial noised latent
         conditioning_a: Conditioning for primary orientation
         conditioning_b: Conditioning for flipped orientation
         sigmas: Noise schedule
-        flip_fn: Function to flip latents
-        guidance_scale: Classifier-free guidance scale
-        illusion_strength: How strongly to enforce orientation-dependent features
-        extra_args: Additional arguments for the model
+        method: Function type to merge latents
+        method_param: alters the merge method
+        illusion_type: type of illusion being performed
+        illusion_param: Special param for certain illusions
+        extra_args: Additional arguments for the model (cond, uncond)
     """
 
     extra_args = {} if extra_args is None else extra_args
@@ -171,7 +162,7 @@ def sample_dpmpp_2m(
         extra_args["cond"] = conditioning_b
 
         # Hybrid Image Illusions
-        if method == "frequency":
+        if illusion_type == "hybrid":
 
             kernel_size = math.ceil(illusion_param * 5) # Five times the base sigma avoids edge fragments. See GuassionPlot for more info
             features_a = apply_highpass(features_a, sigma=illusion_param, kernel_size=kernel_size)

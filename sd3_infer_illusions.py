@@ -26,6 +26,8 @@ from sd3_proc_illusions import (
 )
 from tqdm import tqdm
 
+import clip
+
 from sd3_helpers import calculate_clip_score, save_parameters_to_file, generate_filename, generate_outdir_name, merge_latents, augment_latent
 
 #################################################################################################
@@ -302,8 +304,8 @@ class SD3Inferencer:
         print("Loading VAE model...")
         self.vae = VAE(vae or model)
 
-        #print("Loading CLIP ViT-B/32 Model")
-        #self.clip_model, self.clip_preprocess = clip.load('ViT-B/32')
+        print("Loading CLIP ViT-B/32 Model")
+        self.clip_model, self.clip_preprocess = clip.load('ViT-B/32')
 
         print("All Models loaded.")
 
@@ -467,6 +469,7 @@ class SD3Inferencer:
         self,
         latent,
         seed,
+        prompts,
         conditioning_a,
         conditioning_b,
         neg_cond,
@@ -527,6 +530,7 @@ class SD3Inferencer:
             latent, sample_history = sample_fn(
                 denoiser(self.sd3.model, steps, skip_layer_config),
                 noise_scaled,
+                prompts,
                 conditioning_a,
                 conditioning_b,
                 sigmas,
@@ -535,8 +539,10 @@ class SD3Inferencer:
                 illusion_type=illusion_type,
                 illusion_param=illusion_param,
                 extra_args=extra_args,
+                clip_model=self.clip_model,
+                clip_preprocess=self.clip_preprocess,
                 SD3Inferencer=self,
-                SD3LatentFormat=SD3LatentFormat
+                SD3LatentFormat=SD3LatentFormat()
             )
 
             latent = SD3LatentFormat().process_out(latent)
@@ -576,7 +582,7 @@ class SD3Inferencer:
 
     def vae_decode(self, latent) -> Image.Image:
        # self.print("Decoding latent to image...")
-        latent = latent.cuda()
+        latent = latent.detach()
         self.vae.model = self.vae.model.cuda()
         image = self.vae.model.decode(latent)
         image = image.float()
@@ -627,7 +633,7 @@ class SD3Inferencer:
         controlnet_cond = None
 
         # Map illusion types to integers for easier processing, defaulting to 0 for unknown types
-        illusion_mapping = {"flip": 1, "auxetic": 2}
+        illusion_mapping = {"auxetic": 1}
         illusion_type = illusion_mapping.get(illusion_type, illusion_type)
 
         if init_image_a:
@@ -667,13 +673,16 @@ class SD3Inferencer:
         conditioning_a = self.get_cond(prompts[0])
         conditioning_b = self.get_cond(prompts[1])
 
+        '''
         del self.clip_g
         del self.clip_l
         del self.t5xxl
+        '''
 
         sampled_latent, sample_history = self.do_sampling(
             latent,
             seed_num,
+            prompts,
             conditioning_a,
             conditioning_b,
             neg_cond,
@@ -797,6 +806,8 @@ def main(
     text_encoder_device="cpu",
     **kwargs,
 ):
+    # Clear RAM cache
+    torch.cuda.empty_cache()
 
     assert not kwargs, f"Unknown arguments: {kwargs}"
 

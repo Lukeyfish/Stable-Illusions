@@ -1,5 +1,6 @@
 import pygame
 import random
+import json
 
 # Constants
 IMAGE_SIZE = 512  
@@ -9,7 +10,7 @@ WINDOW_SIZE = IMAGE_SIZE
 FPS = 60
 
 # Connector settings
-CONNECTOR_WIDTH = 40  # Size of the connector protrusion
+CONNECTOR_WIDTH = 50  # Size of the connector protrusion
 CONNECTOR_HEIGHT = 10
 
 # Initialize Pygame
@@ -52,7 +53,6 @@ class TileConnector:
             self.generate_male_connector(image, x, y)
         elif self.type == ConnectorType.FEMALE:
             self.generate_female_connector()
-    
     
     def generate_random_connector(self):
         """        
@@ -99,26 +99,22 @@ class TileConnector:
         if self.side == 0 or self.side == 2:  # Top or bottom
             # Create a black surface the same size as the connector rectangle
             black_square = pygame.Surface((CONNECTOR_WIDTH, CONNECTOR_HEIGHT))
-            black_square.fill((0, 0, 0))  # Fill the surface with black color
+            black_square.fill((255, 255, 255))  # Fill the surface with black color
             self.connector_rect = black_square
 
         elif self.side == 1 or self.side == 3:  # Left or Right
             black_square = pygame.Surface((CONNECTOR_HEIGHT, CONNECTOR_WIDTH))
-            black_square.fill((0, 0, 0))  # Fill the surface with black color
+            black_square.fill((255, 255, 255))  # Fill the surface with black color
             self.connector_rect = black_square
-
-       
-
 
 # Load image
 def load_image(path):
     return pygame.image.load(path).convert_alpha()
 
-def create_tiles(image):
+def create_tiles(image, layout=None):
     tiles = []
     for row in range(GRID_SIZE):
         for col in range(GRID_SIZE):
-
             x = col * TILE_SIZE
             y = row * TILE_SIZE
 
@@ -128,16 +124,16 @@ def create_tiles(image):
             # Create connectors for each side
             connectors = [
                 # Top connector (skip for first row)
-                TileConnector(image, 0, x, y) if row > 0 else TileConnector(image, 0, x, y, ConnectorType.FLAT),
+                TileConnector(image, 0, x, y, layout[row * GRID_SIZE + col]['connectors'][0] if layout else None) if row > 0 else TileConnector(image, 0, x, y, ConnectorType.FLAT),
                 
                 # Right connector (skip for last column)
-                TileConnector(image, 1, x, y) if col < GRID_SIZE - 1 else TileConnector(image, 1, x, y, ConnectorType.FLAT),
+                TileConnector(image, 1, x, y, layout[row * GRID_SIZE + col]['connectors'][1] if layout else None) if col < GRID_SIZE - 1 else TileConnector(image, 1, x, y, ConnectorType.FLAT),
                 
                 # Bottom connector (skip for last row)
-                TileConnector(image, 2, x, y) if row < GRID_SIZE - 1 else TileConnector(image, 2, x, y, ConnectorType.FLAT),
+                TileConnector(image, 2, x, y, layout[row * GRID_SIZE + col]['connectors'][2] if layout else None) if row < GRID_SIZE - 1 else TileConnector(image, 2, x, y, ConnectorType.FLAT),
                 
                 # Left connector (skip for first column)
-                TileConnector(image, 3, x, y) if col > 0 else TileConnector(image, 3, x, y, ConnectorType.FLAT)
+                TileConnector(image, 3, x, y, layout[row * GRID_SIZE + col]['connectors'][3] if layout else None) if col > 0 else TileConnector(image, 3, x, y, ConnectorType.FLAT)
             ]
 
             # Ensure compatibility with tiles above and to the left
@@ -167,7 +163,8 @@ def create_tiles(image):
                 'image': tile, 
                 'original_pos': (row, col), 
                 'current_pos': (row, col),
-                'connectors': connectors
+                'connectors': connectors,
+                'index': row * GRID_SIZE + col  # Assign a unique index to each tile
             })
 
     return tiles
@@ -211,15 +208,61 @@ def draw_tiles(screen, tiles, dragging_tile=None):
             screen.blit(highlight_surface, (x, y))
 
 def check_puzzle_solved(tiles):
-    return all(tile['original_pos'] == tile['current_pos'] for tile in tiles)
+    # Check if the puzzle is in the original configuration
+    original_solved = all(tile['original_pos'] == tile['current_pos'] for tile in tiles)
+    
+    # Check if the puzzle is in the second valid configuration
+    second_solution = [
+        (1, 0), (0, 1), (2, 1), (1, 2)  # Example second configuration
+    ]
+    second_solved = all(tile['current_pos'] == second_solution[i] for i, tile in enumerate(tiles))
+    
+    return original_solved or second_solved
+
+def save_layout(tiles, filename="layout.json"):
+    layout = []
+    for tile in tiles:
+        connectors = [connector.type for connector in tile['connectors']]
+        layout.append({
+            'index': tile['index'],
+            'original_pos': tile['original_pos'],
+            'current_pos': tile['current_pos'],
+            'connectors': connectors
+        })
+    
+    # Save the second permutation
+    second_permutation = [
+        (1, 0), (0, 1), (2, 1), (1, 2)  # Example second configuration
+    ]
+    second_layout = []
+    for i, pos in enumerate(second_permutation):
+        second_layout.append({
+            'index': i,
+            'original_pos': pos,
+            'current_pos': pos,
+            'connectors': layout[i]['connectors']
+        })
+    
+    with open(filename, "w") as f:
+        json.dump({'original': layout, 'second_permutation': second_layout}, f, indent=4)
+
+def load_layout(filename="layout.json"):
+    try:
+        with open(filename, "r") as f:
+            layout = json.load(f)
+        return layout['original']  # Load the original layout
+    except FileNotFoundError:
+        print(f"Layout file '{filename}' not found.")
+        return None
 
 def main():
     # Load and process the image
-    image_path = "input_images/test.png"  # Replace with your image path
+    image_path = "input_images/houseplants.jpg"  # Replace with your image path
     image = pygame.transform.scale(load_image(image_path), (IMAGE_SIZE, IMAGE_SIZE))
     
     # Create and shuffle tiles
-    tiles = create_tiles(image)
+    layout = load_layout() if input("Load layout? (y/n): ").lower() == "y" else None
+    tiles = create_tiles(image, layout)
     shuffle_tiles(tiles)
 
     # Adjust window size to accommodate connectors
@@ -229,7 +272,6 @@ def main():
     )
     
     dragging_tile = None
-    dragging_offset = (0, 0)
     running = True
     
     while running:
@@ -242,9 +284,6 @@ def main():
                 index = get_tile_under_mouse(tiles, event.pos)
                 if index is not None:
                     dragging_tile = index
-                    tile_x = tiles[index]['current_pos'][1] * TILE_SIZE
-                    tile_y = tiles[index]['current_pos'][0] * TILE_SIZE
-                    dragging_offset = (event.pos[0] - tile_x, event.pos[1] - tile_y)
             
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 # Drop the tile
@@ -265,10 +304,13 @@ def main():
                         print("Congratulations! Puzzle solved!")
         
         # Draw everything
-        screen.fill((32, 32, 32))
+        screen.fill((255, 255, 255))
         draw_tiles(screen, tiles, dragging_tile)
         pygame.display.flip()
         clock.tick(FPS)
+    
+    if input("Save layout? (y/n): ").lower() == "y":
+        save_layout(tiles)
     
     pygame.quit()
 
