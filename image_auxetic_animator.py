@@ -22,7 +22,9 @@ class ImageAnimator:
 
     def _process_image_tiles(self, progress):
         width, height = self.image.size
-        tile_size = width // self.num_divisions
+
+        tile_size = ((width//8)//self.num_divisions) * 8
+        #tile_size = width // self.num_divisions
         tiles_x = width // tile_size
         tiles_y = height // tile_size
         output = Image.new('RGBA', (width, height), (0, 0, 0, 0))
@@ -93,7 +95,8 @@ def main():
     image_path = get_image_file(most_recent_folder)
 
     processor = ImageAnimator(image_path, 4, 30, 1)
-    processor.save_animation("animations/HR_4.gif", 50)
+    processor.save_animation("animations/circle/coffee_cat_2.gif", 50)
+
 
 if __name__ == "__main__":
     main()

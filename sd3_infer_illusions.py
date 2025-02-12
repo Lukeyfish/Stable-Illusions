@@ -71,7 +71,6 @@ def load_into(ckpt, model, prefix, device, dtype=None, remap=None):
                 print(f"Failed to load key '{key}' in safetensors file: {e}")
                 raise e
 
-
 CLIPG_CONFIG = {
     "hidden_act": "gelu",
     "hidden_size": 1280,
@@ -301,11 +300,12 @@ class SD3Inferencer:
             self.clip_g = ClipG(model_folder, text_encoder_device)
         print(f"Loading SD3 model {os.path.basename(model)}...")
         self.sd3 = SD3(model, shift, controlnet_ckpt, verbose, "cuda")
+
         print("Loading VAE model...")
         self.vae = VAE(vae or model)
 
-        print("Loading CLIP ViT-B/32 Model")
-        self.clip_model, self.clip_preprocess = clip.load('ViT-B/32')
+        #print("Loading CLIP ViT-B/32 Model")
+        #self.clip_model, self.clip_preprocess = clip.load('ViT-B/32')
 
         print("All Models loaded.")
 
@@ -539,8 +539,6 @@ class SD3Inferencer:
                 illusion_type=illusion_type,
                 illusion_param=illusion_param,
                 extra_args=extra_args,
-                clip_model=self.clip_model,
-                clip_preprocess=self.clip_preprocess,
                 SD3Inferencer=self,
                 SD3LatentFormat=SD3LatentFormat()
             )
@@ -633,7 +631,7 @@ class SD3Inferencer:
         controlnet_cond = None
 
         # Map illusion types to integers for easier processing, defaulting to 0 for unknown types
-        illusion_mapping = {"auxetic": 1}
+        illusion_mapping = {"auxetic": 1, "scramble": 2, "ripple": 3, "circle": 4}
         illusion_type = illusion_mapping.get(illusion_type, illusion_type)
 
         if init_image_a:
@@ -648,8 +646,11 @@ class SD3Inferencer:
             latent_b = self.get_empty_latent(1, width, height, seed + 1, "cpu")
             latent_b = latent_b.cuda()
 
-        latent_b = augment_latent(latent_b, illusion=-illusion_type, illusion_param=illusion_param)
-        latent = merge_latents(latent_a, latent_b, method=method, method_param=method_param)
+        if illusion_type != "hybrid" and width == height:
+            latent_b = augment_latent(latent_b, illusion=-illusion_type, illusion_param=illusion_param)
+            latent = merge_latents(latent_a, latent_b, method=method, method_param=method_param)
+        else: 
+            latent = latent_a # HACKY FIX TO BYPASS HYBRID, WILL FIX LATER
 
         if controlnet_cond_image:
             using_2b, control_type = False, 0

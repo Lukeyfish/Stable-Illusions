@@ -8,7 +8,8 @@ from tqdm import tqdm
 import numpy as np
 import torch.nn as nn
 
-import clip
+import matplotlib.pyplot as plt
+from sklearn.decomposition import PCA
 '''
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -16,24 +17,21 @@ import pandas as pd
 import scipy
 '''
 
-from sd3_helpers import augment_latent, merge_latents, apply_highpass, apply_lowpass
+from sd3_helpers import augment_latent, merge_latents, apply_highpass, apply_lowpass, augment_image
 
 
 #################################################################################################
 ### Samplers
 #################################################################################################
 
-
 def append_dims(x, target_dims):
     """Appends dimensions to the end of a tensor until it has target_dims dimensions."""
     dims_to_append = target_dims - x.ndim
     return x[(...,) + (None,) * dims_to_append]
 
-
 def to_d(x, sigma, denoised):
     """Converts a denoiser output to a Karras ODE derivative."""
     return (x - denoised) / append_dims(sigma, x.ndim)
-
 
 @torch.no_grad()
 @torch.autocast("cuda", dtype=torch.float16)
@@ -72,12 +70,10 @@ def sample_euler(
         extra_args["cond"] = conditioning_b
         # Hybrid Image Illusions
         if illusion_type == "hybrid":
-            
             kernel_size = math.ceil(illusion_param * 5) # Five times the base sigma avoids edge fragments. See GuassionPlot for more info
             features_a = apply_highpass(features_a, sigma=illusion_param, kernel_size=kernel_size)
             features_b = model(x, sigma_hat * s_in, **extra_args)
             features_b = apply_lowpass(features_b, sigma=illusion_param, kernel_size=kernel_size)
-
 
         # Augmented Image Illusions
         else:
