@@ -84,9 +84,9 @@ def get_most_recent_folder(base_path):
     return most_recent_folder
 
 def get_image_file(folder_path):
-    image_files = glob.glob(os.path.join(folder_path, "*000001.png"))
+    image_files = glob.glob(os.path.join(folder_path, "*000000.png"))
     if not image_files:
-        raise FileNotFoundError(f"No file ending in '000001.png' found in {folder_path}.")
+        raise FileNotFoundError(f"No file ending in '000000.png' found in {folder_path}.")
     return image_files[0]
 
 def main():
@@ -95,7 +95,7 @@ def main():
     image_path = get_image_file(most_recent_folder)
 
     processor = ImageAnimator(image_path, 4, 30, 1)
-    processor.save_animation("animations/circle/coffee_cat_2.gif", 50)
+    processor.save_animation("animations/auxetic/dog_cat.gif", 50)
 
 
 if __name__ == "__main__":

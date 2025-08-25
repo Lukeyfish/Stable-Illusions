@@ -10,3 +10,6 @@ einops
 sentencepiece
 protobuf
 webdataset
+clip
+matplotlib
+scikit-learn

@@ -2,11 +2,15 @@ from PIL import Image, ImageOps, ImageDraw
 import numpy as np
 from scipy.ndimage import map_coordinates, gaussian_filter
 import matplotlib.pyplot as plt
+import torch
+import torch.nn.functional as F
+from torchvision.transforms.functional import pil_to_tensor, to_pil_image
+
 
 
 # Load the image
-image = Image.open('input_images/pop_art.png').convert('RGB')
-#image = image.resize((128, 128))
+image = Image.open('input_images/redpanda.jpg').convert('RGB')
+image = image.resize((128, 128))
 image_np = np.array(image)
 height, width = image_np.shape[:2]
 
@@ -174,7 +178,6 @@ def inner_circle_spin(image, radius_ratio):
     center_x, center_y = width // 2, height // 2
     
     radius = int(min(center_x, center_y) * radius_ratio) - 1
-    print(f"radius: {radius}, center: {center_x}")
 
 
     mask = Image.new('L', (width, height), 0)
@@ -191,14 +194,138 @@ def inner_circle_spin(image, radius_ratio):
 
 # 12. Vertical Skew
 def vertical_skew(image, skew_factor=0.5):
-    matrix = [1, 0, 0, 0.5, 1, -250]
+    matrix = [1, 0.5, 0, 0, 0.5, 0]
     return image.transform((width, height), Image.AFFINE, matrix, resample=Image.BICUBIC)
+
+def create_swirl_grid(image_shape, strength, radius):
+    """
+    Create a grid for the swirl effect.
+    
+    Args:
+        image_shape (tuple): Shape of the image (H, W).
+        strength (float): Strength of the swirl effect.
+        radius (float): Radius of the swirl effect.
+    
+    Returns:
+        torch.Tensor: Grid for the swirl effect.
+    """
+    H, W = image_shape
+    y, x = torch.meshgrid(torch.arange(H), torch.arange(W))
+    y, x = y.float(), x.float()
+    
+    # Dynamically calculate the center of the image
+    center = torch.tensor([W // 2, H // 2], dtype=torch.float32).to(y.device)
+    
+    y -= center[1]  # Subtract y-coordinate of the center
+    x -= center[0]  # Subtract x-coordinate of the center
+    
+    distance = torch.sqrt(x**2 + y**2)
+    angle = torch.atan2(y, x)
+    
+    # Apply swirl effect
+    swirl = strength * torch.exp(-distance / radius)
+    new_angle = angle + swirl
+    
+    # Convert back to Cartesian coordinates
+    new_x = distance * torch.cos(new_angle) + center[0]
+    new_y = distance * torch.sin(new_angle) + center[1]
+    
+    # Normalize to [-1, 1] for grid_sample
+    grid_x = 2.0 * new_x / (W - 1) - 1.0
+    grid_y = 2.0 * new_y / (H - 1) - 1.0
+    
+    grid = torch.stack((grid_x, grid_y), dim=-1)
+    return grid.unsqueeze(0)  # Add batch dimension
+
+def apply_swirl(image_np, strength, radius):
+    """
+    Apply a swirl effect to a NumPy array and return a PIL Image.
+    
+    Args:
+        image_np (numpy.ndarray): Input image of shape [3, H, W].
+        strength (float): Strength of the swirl effect.
+        radius (float): Radius of the swirl effect.
+    
+    Returns:
+        PIL.Image: Swirled image.
+    """
+    # Convert the NumPy array to a PyTorch tensor and normalize to [0, 1]
+    image_tensor = torch.from_numpy(image_np).float() / 255.0  # Convert to float and normalize
+    image_tensor = image_tensor.unsqueeze(0)  # Add batch dimension
+    _, C, H, W = image_tensor.shape
+    
+    # Create the swirl grid
+    grid = create_swirl_grid((H, W), strength, radius)
+    
+    # Apply the swirl effect channel-wise
+    swirled_image = F.grid_sample(image_tensor, grid, mode='bilinear', padding_mode='border', align_corners=True)
+    
+    # Remove the batch dimension and convert back to [0, 255] range
+    swirled_image = swirled_image.squeeze(0)  # Remove batch dimension
+    swirled_image = (swirled_image * 255.0).byte()  # Convert back to [0, 255] range and to uint8
+
+
+    swirled_image = swirled_image.permute(2, 0, 1)
+    
+    # Convert to PIL Image
+    swirled_image_pil = to_pil_image(swirled_image)
+    
+    return swirled_image_pil
+
+def perspective_transform(image_np, perspective_matrix):
+    """
+    Apply a perspective transformation to an image represented as a numpy array.
+
+    Args:
+        image_np (np.ndarray): Input image as a numpy array of shape [height, width, channels].
+        perspective_matrix (np.ndarray): 3x3 perspective transformation matrix.
+
+    Returns:
+        np.ndarray: Transformed image as a numpy array.
+    """
+    # Convert the image to a PyTorch tensor
+    image_tensor = torch.from_numpy(image_np).permute(2, 0, 1).unsqueeze(0).float() / 255.0
+
+    # Convert the perspective matrix to a PyTorch tensor
+    perspective_matrix = torch.tensor(perspective_matrix, dtype=torch.float32)
+
+    # Get the image dimensions
+    _, _, height, width = image_tensor.shape
+
+    # Create a grid of coordinates for the image
+    grid = F.affine_grid(torch.eye(2, 3).unsqueeze(0), image_tensor.size(), align_corners=False)
+    grid = grid.squeeze(0)  # Remove batch dimension
+
+    # Convert grid to homogeneous coordinates (x, y, 1)
+    ones = torch.ones((height, width, 1), dtype=torch.float32)
+    homogeneous_grid = torch.cat([grid, ones], dim=-1)  # Shape: [H, W, 3]
+
+    # Apply the perspective transformation
+    transformed_grid = torch.matmul(homogeneous_grid, perspective_matrix.t())  # Shape: [H, W, 3]
+
+    # Normalize by the last coordinate (w) to get (x/w, y/w, 1)
+    transformed_grid = transformed_grid / transformed_grid[..., 2:3]
+
+    # Discard the last coordinate to get (x, y)
+    transformed_grid = transformed_grid[..., :2]
+
+    # Reshape the grid to match the expected input for F.grid_sample
+    transformed_grid = transformed_grid.unsqueeze(0)  # Add batch dimension
+
+    # Apply the transformation using grid_sample
+    transformed_tensor = F.grid_sample(image_tensor, transformed_grid, align_corners=False)
+
+    # Convert the tensor back to a numpy array
+    transformed_image_np = transformed_tensor.squeeze(0).permute(1, 2, 0).cpu().numpy()
+    transformed_image_np = (transformed_image_np * 255).astype(np.uint8)
+
+    return transformed_image_np
 
 
 # Apply Effects
-swirled_image = swirl_effect(image_np, strength=2, radius=100)
+swirled_image = swirl_effect(image_np, strength=4, radius=60)
 inverted_image = invert_colors(image)
-bulged_image = pinch_bulge_effect(image_np, strength=0.3, radius=100)  # Negative for bulging
+bulged_image = pinch_bulge_effect(image_np, strength=0.3, radius=500)  # Negative for bulging
 perspective_image = perspective_warp(image, [1, 0.2, -0.001, 0, 1, 0.2, 0.001, 0])
 sheared_image = shear_image(image, shear_factor=0.2)
 auxetic_image = auxetic_transform(image_np, factor=10)
@@ -208,6 +335,16 @@ rippled_image = ripple_effect(image_np)
 polar_image = polar_transform(image_np)
 inner_circle_image = inner_circle_spin(image, radius_ratio=1)
 skewed_image = vertical_skew(image)
+
+perspective_matrix = np.array([
+    [1.0, 0, 0.0],
+    [0, 1.0, 0.0],
+    [0.5, 0.5, 1.0]
+], dtype=np.float32)
+
+skew_imag = perspective_transform(image_np, perspective_matrix)
+show_image(skew_imag, title="SKEW")
+
 
 # Display Results
 show_image(swirled_image, title='Swirled Effect')
