@@ -178,6 +178,22 @@ def merge_latents(denoised_a, denoised_b, method="mean", method_param=0.5):
         denoised = (((1-method_param) + 0.5) * attention_a * denoised_a) + ((method_param + 0.5) * attention_b * denoised_b)
         return denoised
     
+    elif method == "confidence":
+        var_a = denoised_a.var(dim=1, keepdim=True).clamp(min=1e-6)
+        var_b = denoised_b.var(dim=1, keepdim=True).clamp(min=1e-6)
+        w_a = (1 / var_a) / (1 / var_a + 1 / var_b)
+        return w_a * denoised_a + (1 - w_a) * denoised_b
+
+    elif method == "confidence_adaptive":
+        # method_param here is t_progress (0→1)
+        t_progress = method_param
+        var_a = denoised_a.var(dim=1, keepdim=True).clamp(min=1e-6)
+        var_b = denoised_b.var(dim=1, keepdim=True).clamp(min=1e-6)
+        w_a_conf = (1 / var_a) / (1 / var_a + 1 / var_b)
+        # Early steps: blend ~50/50. Late steps: trust confidence map more
+        w_a = 0.5 + (w_a_conf - 0.5) * t_progress
+        return w_a * denoised_a + (1 - w_a) * denoised_b
+    
 
     
     
@@ -301,6 +317,7 @@ def rotate_latent_tiles(latent, inverse=False, num_divisions=4):
         
         batch_size, channels, height, width = latent.shape
         tile_size = width // num_divisions
+        print(f"DEBUG: latent={latent.shape}, num_divisions={num_divisions}, tile_size={tile_size}, tiles={num_divisions*num_divisions}")
         tiles_x = width // tile_size
         tiles_y = height // tile_size
         
@@ -323,75 +340,49 @@ def rotate_latent_tiles(latent, inverse=False, num_divisions=4):
         return output
 
 def scramble_latent_tiles(latent, num_divisions=4, mapping_file="tile_mapping.json", inverse=False, provided_mapping=None):
-    """
-    Divides an latent into NxN grid and randomly places the tiles.
-    Can use a provided mapping or generate a new one, and can reverse the process.
-    
-    Args:
-        latent (torch.Tensor): Input latent tensor of shape [batch_size, channels, height, width]
-        num_divisions (int): Number of divisions for both height and width (N in NxN grid)
-        mapping_file (str): File to save/load the tile mapping
-        inverse (bool): If True, reverses the scrambling process
-        provided_mapping (dict): Optional predefined mapping to use instead of generating random one
-        
-    Returns:
-        torch.Tensor: Scrambled or unscrambled latent
-        dict: The mapping used for the transformation
-    """
     batch_size, channels, height, width = latent.shape
-    tile_size = width // num_divisions
+    tile_h = height // num_divisions
+    tile_w = width // num_divisions
     total_tiles = num_divisions * num_divisions
-    
-    # Create output tensor
+
+    if tile_h == 0 or tile_w == 0:
+        raise ValueError(f"num_divisions={num_divisions} too large for {height}x{width} latent.")
+
     output = torch.zeros_like(latent)
-    
-    # Generate or load mapping
-    if inverse and os.path.exists(mapping_file):
+
+    # Resolve mapping
+    if provided_mapping is not None:
+        mapping = {int(k): int(v) for k, v in provided_mapping.items()}
+    elif inverse:
+        if not os.path.exists(mapping_file):
+            raise FileNotFoundError(f"Cannot invert: '{mapping_file}' not found.")
         with open(mapping_file, 'r') as f:
-            mapping = json.load(f)
-        # Invert the mapping for reverse process
-        mapping = {int(v): int(k) for k, v in mapping.items()}
-    elif provided_mapping is not None:
-        mapping = provided_mapping
+            raw = json.load(f)
+        mapping = {int(v): int(k) for k, v in raw.items()}  # invert
     else:
-        # Generate random mapping
         positions = list(range(total_tiles))
         np.random.shuffle(positions)
         mapping = {i: pos for i, pos in enumerate(positions)}
-        # Save mapping to file
         with open(mapping_file, 'w') as f:
             json.dump(mapping, f)
-    
-    # Process each tile
+
+    # Apply — modeled after rotate_latent_tiles
     for b in range(batch_size):
-        for tile_idx in range(total_tiles):
-            # Calculate current tile position
-            curr_y = (tile_idx // num_divisions) * tile_size
-            curr_x = (tile_idx % num_divisions) * tile_size
-            
-            # Calculate target position from mapping
-            target_idx = mapping[tile_idx]
-            target_y = (target_idx // num_divisions) * tile_size
-            target_x = (target_idx % num_divisions) * tile_size
-            
-            # Extract and place tile
-            if inverse:
-                # When reversing, we take from target and place in current
-                tile = latent[b:b+1, :, 
-                           target_y:target_y+tile_size, 
-                           target_x:target_x+tile_size]
-                output[b:b+1, :, 
-                      curr_y:curr_y+tile_size, 
-                      curr_x:curr_x+tile_size] = tile
-            else:
-                # When scrambling, we take from current and place in target
-                tile = latent[b:b+1, :, 
-                           curr_y:curr_y+tile_size, 
-                           curr_x:curr_x+tile_size]
-                output[b:b+1, :, 
-                      target_y:target_y+tile_size, 
-                      target_x:target_x+tile_size] = tile
-    
+        for src_x in range(num_divisions):
+            for src_y in range(num_divisions):
+                src_idx = src_y * num_divisions + src_x
+                dst_idx = mapping[src_idx]
+                dst_x = dst_idx % num_divisions
+                dst_y = dst_idx // num_divisions
+
+                tile = latent[b:b+1, :,
+                              src_y*tile_h:(src_y+1)*tile_h,
+                              src_x*tile_w:(src_x+1)*tile_w]
+
+                output[b:b+1, :,
+                       dst_y*tile_h:(dst_y+1)*tile_h,
+                       dst_x*tile_w:(dst_x+1)*tile_w] = tile
+
     return output, mapping
 
 
@@ -574,8 +565,63 @@ def apply_circle_effect(tensor, radius_ratio, reverse=False):
         result[:, c:c+1] = torch.where(mask > 0, rotated_channel, tensor[:, c:c+1])
     
     return result
+
+def swirl_latent(latent: torch.Tensor, strength: float = 3.0, radius: float = 0.5, reverse: bool = False) -> torch.Tensor:
+    """
+    Apply a swirl/twirl warp to a latent tensor.
     
-def augment_latent(latent: torch.Tensor, illusion: int = 0, illusion_param: int = 4) -> torch.Tensor:
+    Pixels near the center are rotated more than pixels near the edge,
+    creating a swirl effect. Invertible via reverse=True.
+    
+    Args:
+        latent: [B, C, H, W]
+        strength: How many radians the center is rotated (more = tighter swirl)
+        radius: Fraction of image half-width defining the swirl falloff (0-1)
+        reverse: If True, applies the inverse swirl
+    """
+    device = latent.device
+    B, C, H, W = latent.shape
+
+    # Normalized center coordinates in [-1, 1]
+    cy, cx = 0.0, 0.0
+
+    # Build pixel coordinate grid in [-1, 1]
+    ys = torch.linspace(-1, 1, H, device=device)
+    xs = torch.linspace(-1, 1, W, device=device)
+    grid_y, grid_x = torch.meshgrid(ys, xs, indexing='ij')  # [H, W]
+
+    # Distance from center
+    dx = grid_x - cx
+    dy = grid_y - cy
+    dist = torch.sqrt(dx ** 2 + dy ** 2)  # [H, W]
+
+    # Rotation angle: falls off with distance using a Gaussian envelope
+    # At dist=0: full strength; at dist=radius: ~60% strength; beyond: tapers off
+    angle = strength * torch.exp(-(dist ** 2) / (2 * (radius ** 2)))
+
+    if reverse:
+        angle = -angle
+
+    # Rotate each pixel's coordinates by its local angle
+    cos_a = torch.cos(angle)
+    sin_a = torch.sin(angle)
+
+    # Rotated source coordinates (where to sample FROM)
+    src_x = cos_a * dx - sin_a * dy + cx
+    src_y = sin_a * dx + cos_a * dy + cy
+
+    # Stack into grid_sample format [B, H, W, 2] with (x, y) order
+    grid = torch.stack([src_x, src_y], dim=-1).unsqueeze(0).expand(B, -1, -1, -1)
+
+    return F.grid_sample(
+        latent,
+        grid,
+        mode='bilinear',
+        padding_mode='reflection',
+        align_corners=True
+    )
+    
+def augment_latent(latent: torch.Tensor, illusion: int = 0, illusion_param: int = 4, tile_mapping = None) -> torch.Tensor:
     """
     Flips or rotates a latent tensor based on the specified illusion type.
     
@@ -594,8 +640,6 @@ def augment_latent(latent: torch.Tensor, illusion: int = 0, illusion_param: int 
         - Rotations preserve the batch and channel dimensions
     """
 
-    mapping = {0: 15, 1: 14, 2: 13, 3: 12, 4: 11, 5: 10, 6: 9, 7: 8,
-                     8: 7, 9: 6, 10: 5, 11: 4, 12: 3, 13: 2, 14: 1, 15: 0}
     # Verify input has 4 dimensions
     if len(latent.shape) != 4:
         raise ValueError(f"Expected 4D tensor [batch, channels, height, width], got shape {latent.shape}")
@@ -606,11 +650,13 @@ def augment_latent(latent: torch.Tensor, illusion: int = 0, illusion_param: int 
     elif illusion == -1:
         return rotate_latent_tiles(latent=latent, inverse=True, num_divisions=illusion_param)
     
-    # Random Tile Mixing
+    # Scramble tiles
     elif illusion == 2:
-        return scramble_latent_tiles(latent=latent, num_divisions=illusion_param, inverse=False, provided_mapping=mapping)
+        result, mapping = scramble_latent_tiles(latent=latent, num_divisions=illusion_param, inverse=False, provided_mapping=tile_mapping)
+        return result
     elif illusion == -2:
-        return scramble_latent_tiles(latent=latent, num_divisions=illusion_param, inverse=True, provided_mapping=mapping)
+        result, _ = scramble_latent_tiles(latent=latent, num_divisions=illusion_param, inverse=True, provided_mapping=tile_mapping)
+        return result
     
     # Ripple Effet
     elif illusion == 3:
@@ -623,6 +669,12 @@ def augment_latent(latent: torch.Tensor, illusion: int = 0, illusion_param: int 
         return apply_circle_effect(latent, illusion_param, False)
     elif illusion == -4:
         return apply_circle_effect(latent, illusion_param, True)
+
+    # Swirl
+    elif illusion == 5:
+        return swirl_latent(latent, strength=illusion_param, radius=0.5, reverse=False)
+    elif illusion == -5:
+        return swirl_latent(latent, strength=illusion_param, radius=0.5, reverse=True)
 
     # Rotations
     if illusion in {0, 180, -180}:
@@ -697,3 +749,4 @@ def augment_image(image, augmentation: int = 0, augmentation_param: int = 4):
         augmented_image = to_pil_image(augmented_image.squeeze(0))
 
     return augmented_image
+

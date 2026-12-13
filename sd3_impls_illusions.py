@@ -1,7 +1,8 @@
 ### Impls of the SD3 core diffusion model and VAE
 
 import math
-
+import os
+import json
 import torch
 from PIL import Image
 from tqdm import tqdm
@@ -49,6 +50,7 @@ def sample_euler(
     extra_args=None,
     clip_model=None,
     clip_preprocess=None,
+    outdir=None,
     SD3Inferencer=None,
     SD3LatentFormat=None):
     """Implements Algorithm 2 (Euler steps) from Karras et al. (2022)."""
@@ -57,6 +59,20 @@ def sample_euler(
 
     latent_history = []
 
+    if illusion_type == 2:
+        total_tiles = illusion_param ** 2
+        positions = list(range(total_tiles))
+        np.random.shuffle(positions)
+        tile_mapping = {i: pos for i, pos in enumerate(positions)}
+        tile_mapping_inv = {v: k for k, v in tile_mapping.items()}
+        # Save it so you can use it later on the output image
+        print(outdir)
+        with open(os.path.join(outdir, "tile_mapping.json"), "w") as f:
+            json.dump(tile_mapping, f)
+        print(tile_mapping)
+    else:
+        tile_mapping = None
+        tile_mapping_inv = None
     for i in tqdm(range(len(sigmas) - 1)):
         sigma_hat = sigmas[i]
 
@@ -80,13 +96,15 @@ def sample_euler(
             x_transformed = augment_latent(
                 latent=x,
                 illusion=illusion_type,
-                illusion_param=illusion_param
+                illusion_param=illusion_param,
+                tile_mapping=tile_mapping
             )
             features_b = model(x_transformed, sigma_hat * s_in, **extra_args)
             features_b = augment_latent(
                 latent=features_b,
                 illusion=-illusion_type,
-                illusion_param=illusion_param
+                illusion_param=illusion_param,
+                tile_mapping=tile_mapping_inv
             )
         
         #latent_history.append(features_b.detach().clone())
@@ -94,6 +112,9 @@ def sample_euler(
         # Handle alternating method parameter
         if method == "alternate":
             method_param = i
+
+        if method == "confidence_adaptive":
+            method_param = i / (len(sigmas) - 1)
         
         # Merge outputs
         denoised = merge_latents(
@@ -123,6 +144,7 @@ def sample_dpmpp_2m(
     illusion_type,
     illusion_param,
     extra_args=None,
+    outdir=None,
     SD3Inferencer=None,
     SD3LatentFormat=None):
     """

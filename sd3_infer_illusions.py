@@ -28,6 +28,9 @@ from tqdm import tqdm
 
 import clip
 
+import gguf
+import struct
+
 from sd3_helpers import calculate_clip_score, save_parameters_to_file, generate_filename, generate_outdir_name, merge_latents, augment_latent
 
 #################################################################################################
@@ -41,10 +44,12 @@ def load_into(ckpt, model, prefix, device, dtype=None, remap=None):
         model_key = key
         if remap is not None and key in remap:
             model_key = remap[key]
+        # Only load parameters that start with the given prefix (e.g. "model.diffusion_model.")
         if model_key.startswith(prefix) and not model_key.startswith("loss."):
             path = model_key[len(prefix) :].split(".")
             obj = model
             for p in path:
+                # Walk down the model attributes until we reach the final tensor
                 if obj is list:
                     obj = obj[int(p)]
                 else:
@@ -57,9 +62,14 @@ def load_into(ckpt, model, prefix, device, dtype=None, remap=None):
             if obj is None:
                 continue
             try:
+                # Load tensor from safetensors
                 tensor = ckpt.get_tensor(key).to(device=device)
+
+                # Cast dtype if needed
                 if dtype is not None and tensor.dtype != torch.int32:
                     tensor = tensor.to(dtype=dtype)
+
+                # Disable gradients and overwrite the tensor
                 obj.requires_grad_(False)
                 # print(f"K: {model_key}, O: {obj.shape} T: {tensor.shape}")
                 if obj.shape != tensor.shape:
@@ -70,6 +80,7 @@ def load_into(ckpt, model, prefix, device, dtype=None, remap=None):
             except Exception as e:
                 print(f"Failed to load key '{key}' in safetensors file: {e}")
                 raise e
+            
 
 CLIPG_CONFIG = {
     "hidden_act": "gelu",
@@ -83,7 +94,7 @@ CLIPG_CONFIG = {
 class ClipG:
     def __init__(self, model_folder: str, device: str = "cpu"):
         with safe_open(
-            f"{model_folder}/clip_g.safetensors", framework="pt", device="cpu"
+            f"{model_folder}/clip_g/clip_g.safetensors", framework="pt", device="cpu"
         ) as f:
             self.model = SDXLClipG(CLIPG_CONFIG, device=device, dtype=torch.float32)
             load_into(f, self.model.transformer, "", device, torch.float32)
@@ -101,7 +112,7 @@ CLIPL_CONFIG = {
 class ClipL:
     def __init__(self, model_folder: str):
         with safe_open(
-            f"{model_folder}/clip_l.safetensors", framework="pt", device="cpu"
+            f"{model_folder}/clip_l/clip_l.safetensors", framework="pt", device="cpu"
         ) as f:
             self.model = SDClipModel(
                 layer="hidden",
@@ -127,9 +138,10 @@ T5_CONFIG = {
 class T5XXL:
     def __init__(self, model_folder: str, device: str = "cpu", dtype=torch.float32):
         with safe_open(
-            f"{model_folder}/t5xxl_fp8.safetensors", framework="pt", device="cpu"
+            f"{model_folder}/t5xxl/t5xxl_fp8.safetensors", framework="pt", device="cpu"
         ) as f:
             self.model = T5XXLModel(T5_CONFIG, device=device, dtype=dtype)
+            print(f"dtype: {dtype}")
             load_into(f, self.model.transformer, "", device, dtype)
 
 
@@ -155,7 +167,7 @@ class SD3:
         # NOTE 8B ControlNets were trained with a slightly different forward pass and conditioning,
         # so this is a flag to enable that logic.
         self.using_8b_controlnet = False
-
+      
         with safe_open(model, framework="pt", device="cpu") as f:
             control_model_ckpt = None
             if control_model_file is not None:
@@ -172,6 +184,8 @@ class SD3:
                 verbose=verbose,
             ).eval()
             load_into(f, self.model, "model.", "cuda", torch.float16)
+
+        # ControlNet loading
         if control_model_file is not None:
             control_model_ckpt = safe_open(
                 control_model_file, framework="pt", device=device
@@ -201,6 +215,31 @@ class VAE:
             if any(k.startswith("first_stage_model.") for k in f.keys()):
                 prefix = "first_stage_model."
             load_into(f, self.model, prefix, "cpu", dtype)
+
+class GGUFLoader:
+    """GGUF model loader for SD3.5 pipeline"""
+
+    def __init__(self, gguf_path: str):
+        self.gguf_path = gguf_path
+        self.reader = gguf.GGUFReader(gguf_path)
+        self.tensors = {}
+        self._load_tensors()
+
+    def _load_tensors(self):
+        print(f"Loading GGUF tensors from {self.gguf_path}...")
+        for tensor in self.reader.tensors:
+            self.tensors[tensor.name] = self._gguf_tensor_to_torch(tensor)
+        print(f"Loaded {len(self.tensors)} tensors from GGUF file")
+
+    def _gguf_tensor_to_torch(self, gguf_tensor):
+        arr = gguf_tensor.data  # numpy array, already dequantized
+        return torch.from_numpy(arr.copy())
+
+    def get_tensor(self, name: str):
+        return self.tensors.get(name)
+
+    def keys(self):
+        return self.tensors.keys()
 
 
 #################################################################################################
@@ -290,6 +329,7 @@ class SD3Inferencer:
         # NOTE: if you need a reference impl for a high performance CLIP tokenizer instead of just using the HF transformers one,
         # check https://github.com/Stability-AI/StableSwarmUI/blob/master/src/Utils/CliplikeTokenizer.cs
         # (T5 tokenizer is different though)
+        
         self.tokenizer = SD3Tokenizer()
         if load_tokenizers:
             print("Loading Google T5-v1-XXL...")
@@ -483,6 +523,7 @@ class SD3Inferencer:
         method_param=0.5,
         illusion_type=180,
         illusion_param=4,
+        out_dir=OUTDIR,  
         skip_layer_config={},
     ) -> torch.Tensor:
         with torch.no_grad():
@@ -539,6 +580,7 @@ class SD3Inferencer:
                 illusion_type=illusion_type,
                 illusion_param=illusion_param,
                 extra_args=extra_args,
+                outdir=out_dir,   # <-- was OUTDIR
                 SD3Inferencer=self,
                 SD3LatentFormat=SD3LatentFormat()
             )
@@ -631,7 +673,7 @@ class SD3Inferencer:
         controlnet_cond = None
 
         # Map illusion types to integers for easier processing, defaulting to 0 for unknown types
-        illusion_mapping = {"auxetic": 1, "scramble": 2, "ripple": 3, "circle": 4}
+        illusion_mapping = {"auxetic": 1, "scramble": 2, "ripple": 3, "circle": 4, "swirl": 5}
         illusion_type = illusion_mapping.get(illusion_type, illusion_type)
 
         if init_image_a:
@@ -646,7 +688,7 @@ class SD3Inferencer:
             latent_b = self.get_empty_latent(1, width, height, seed + 1, "cpu")
             latent_b = latent_b.cuda()
 
-        if illusion_type != "hybrid" and width == height:
+        if illusion_type != "hybrid" and illusion_type != 2 and width == height:
             latent_b = augment_latent(latent_b, illusion=-illusion_type, illusion_param=illusion_param)
             latent = merge_latents(latent_a, latent_b, method=method, method_param=method_param)
         else: 
@@ -697,6 +739,7 @@ class SD3Inferencer:
             method_param,
             illusion_type,
             illusion_param,
+            out_dir,
             skip_layer_config,
         )
         
@@ -791,6 +834,7 @@ def main(
     shift=None,
     width=WIDTH,
     height=HEIGHT,
+    load_tokenizers=True,
     controlnet_ckpt=None,
     controlnet_cond_image=None,
     vae=VAEFILE,
@@ -847,6 +891,7 @@ def main(
         model_folder,
         text_encoder_device,
         verbose,
+        load_tokenizers=load_tokenizers,
     )
 
     if isinstance(prompt_a, str):
